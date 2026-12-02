@@ -85,6 +85,9 @@ jobs:
       - name: Test docs
         run: make test-doc
 
+      - name: Check benchmark harness
+        run: make check-benchmark
+
       - name: Verify policy checker minimum Rust
         if: matrix.toolchain == '1.85.0'
         run: CARGO_TARGET_DIR=target/test-policy cargo test --manifest-path tools/test-policy/Cargo.toml --locked

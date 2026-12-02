@@ -215,14 +215,14 @@ binds every value through SQLx.
 
 ### PostgreSQL
 
-This example is compiled and executed with SQLx 0.9.0 and PostgreSQL 18.7 by
+This example is compiled and executed with SQLx 0.9.1 and PostgreSQL 18.7 by
 [the service fixture](https://github.com/OneTesseractInMultiverse/restqs/tree/main/integration-tests/services).
 SQLx 0.9 requires Rust 1.94 or newer; RestQS itself retains Rust 1.85 support. An application can depend on SQLx in its own manifest:
 
 ```toml
 [dependencies]
 restqs = { version = "0.2", features = ["sqlx"] }
-sqlx = { version = "0.9.0", default-features = false, features = ["postgres", "runtime-tokio"] }
+sqlx = { version = "0.9.1", default-features = false, features = ["postgres", "runtime-tokio"] }
 ```
 
 SQLx 0.9's `AssertSqlSafe` marks the reviewed dynamic statement: fixed repository syntax plus authorized mapped
@@ -241,6 +241,10 @@ Nested list binds are rejected because membership lists must already be flattene
 
 The shared pagination module appends numbered placeholders after `parts.binds.len()` and supplies the corresponding
 integer values in `statement.binds`. For `status=active&limit=1&skip=1`, the last two placeholders are `$2` and `$3`.
+
+The fixed users repository borrows one immutable field catalog and one adapter per dialect across requests.
+The regex conformance endpoints own a separate catalog and explicitly enabled adapters. Applications with
+role-specific field access should select the matching trusted configuration for each authenticated request.
 
 ### SQLite
 

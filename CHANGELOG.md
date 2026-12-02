@@ -7,6 +7,13 @@ line and migration notes for new incompatible lines, with a narrow documented se
 
 ## Unreleased
 
+### Performance
+
+- Borrow plain query components during parsing. Returned plans continue to own their data.
+- Render mapped SQL identifiers and membership placeholders directly into their destination strings.
+- Reuse field catalogs and dialect adapters across requests in the fixed users repository examples.
+- Add `make benchmark` for repeatable parser and adapter measurements.
+
 ### Security
 
 - Update both database test fixtures to url 2.5.9 for RUSTSEC-2026-0592. The published crate has no URL dependency.

@@ -1,0 +1,15 @@
+[package]
+name = "restqs-benchmarks"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.85"
+publish = false
+
+[dependencies]
+restqs = { path = "../..", features = ["sqlx"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+missing_docs_in_private_items = "deny"

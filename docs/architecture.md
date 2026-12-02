@@ -67,6 +67,10 @@ tokens, then checks them against an immutable set of seen identities. `apply_fil
 explicitly updating that set and appending the filter. Filter validation errors still take precedence over duplicate
 filter rejection. Distinct operators on the same field retain distinct identities, independently of control tracking.
 
+Raw splitting and decoding complete before field authorization. Plain components borrow their original UTF-8
+slices, while percent escapes and plus signs use an owned decoding buffer. The resulting plan owns every field
+and value it exposes. Limit parsing and cap validation complete before the parser writes pagination to the plan.
+
 Filter splitting is a pure computation over decoded text. It finds the field boundary, recognizes the longest supported
 operator at that position, and returns borrowed field and value slices. The parser coordinates catalog resolution and
 typed value parsing after this split; it does not reinterpret comparison characters inside the value as field syntax.
@@ -90,9 +94,10 @@ policies stay in the core, so every adapter receives the same equality-only cont
 Dialect support stays in the adapter: a pure computation selects the regex operator or returns an unsupported error.
 The regex clause coordinator calls that computation before adding the pattern bind, then delegates SQL formatting.
 
-After parsing a typed value, the filter coordinator calls a pure list-operator computation. It maps list equality and
-inequality to `In` and `NotIn`, rejects other operators with lists, and preserves scalar operators. This compatibility
-rule belongs to the core; adapters expand membership lists into individual binds without receiving ordered list plans.
+Each filter owns a predicate enum. Existence predicates carry no operand, regex predicates own their literal,
+and comparisons own the typed value. The comparison constructor rejects ordered lists. The public operator
+accessor reports `In` or `NotIn` for list equality or inequality. Adapters can match the validated predicate
+and borrow its operand directly.
 
 This rule keeps changes local. A new scalar type belongs in `catalog` and
 `value`. A new RQS operator belongs in `filter` and the parser split logic. A new database integration belongs in
@@ -149,11 +154,10 @@ unsupported-comparison error from the typed value and operator. The comparison c
 without changing bind state, or allocates a scalar bind and delegates SQL formatting to a pure computation. The core
 plan retains its comparison operator and typed null value.
 
-Placeholder formatting is a pure computation over the SQL dialect and an explicit one-based bind position. The bind
-coordinator checks position arithmetic and formats the placeholder before appending the value. An overflow leaves
-bind state unchanged. Comparisons, lists, and regex
-share this path: PostgreSQL receives a continuous numbered sequence, while MySQL and SQLite receive anonymous `?`
-placeholders. Null comparisons and existence predicates do not consume positions.
+SQL identifier quoting emits every validated segment into one string using the dialect's delimiter.
+A shared placeholder formatter writes numbered PostgreSQL positions or anonymous MySQL and SQLite placeholders.
+Membership translation checks the entire inclusive position range before rendering a single clause and extending
+the bind vector. Null comparisons and existence predicates consume no positions.
 
 ```mermaid
 sequenceDiagram
@@ -196,6 +200,7 @@ fact. This keeps failures precise and keeps test intent clear during review.
 | `examples/support/` | Application-owned SQL assembly, result budgets, and tenant composition |
 | `integration-tests/` | Isolated SQLite, PostgreSQL/MySQL, and generated-property fixtures with locked dependencies |
 | `fuzz/` | Bounded sanitizer-backed entry points and regression corpus seeds |
+| `tools/benchmarks/` | Isolated release-mode measurements for the parser and SQL adapter |
 | `tools/test-policy/` | Pure Rust syntax analysis plus a filesystem/CLI adapter |
 | `.github/scripts/` | Release-ref validation and Python assertion-policy checks |
 

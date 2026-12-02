@@ -105,3 +105,19 @@ fn in_memory_consumer_rejects_pagination() -> RqsResult<()> {
     assert!(eligible_names(&query, &[]).is_err());
     Ok(())
 }
+
+#[test]
+fn existence_predicate_has_no_value() -> RqsResult<()> {
+    let catalog = FieldCatalog::new().allow_integer("age")?;
+    let query = parse("age", &catalog)?;
+    assert_eq!(query.filters()[0].value(), None);
+    Ok(())
+}
+
+#[test]
+fn scalar_predicate_has_no_regex_literal() -> RqsResult<()> {
+    let catalog = FieldCatalog::new().allow_integer("age")?;
+    let query = parse("age=42", &catalog)?;
+    assert_eq!(query.filters()[0].regex_literal(), None);
+    Ok(())
+}

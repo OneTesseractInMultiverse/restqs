@@ -12,9 +12,12 @@ use self::{
     },
 };
 use crate::{
-    FieldCatalog, FieldRef, Filter, FilterOp, ParserLimits, Projection, RqsError, RqsQuery,
-    RqsResult, SortTerm, catalog::validate_public_name, filter::build_value_filter,
-    parameter::decode_parameters, sort::split_sort_token,
+    FieldCatalog, FieldRef, Filter, ParserLimits, Projection, RqsError, RqsQuery, RqsResult,
+    SortTerm,
+    catalog::validate_public_name,
+    filter::{Comparison, build_value_filter},
+    parameter::decode_parameters,
+    sort::split_sort_token,
 };
 
 /// Parser configuration.
@@ -196,12 +199,7 @@ impl<'a> Parser<'a> {
 
     /// Parse an unsigned limit, enforce the configured maximum, and store the explicit value.
     fn apply_limit(&self, value: &str, output: &mut RqsQuery) -> RqsResult<()> {
-        let limit = parse_pagination_value("limit", value)?;
-        if limit > self.config.limits().max_limit {
-            return Err(RqsError::LimitTooLarge {
-                max_limit: self.config.limits().max_limit,
-            });
-        }
+        let limit = parse_limit(value, self.config.limits().max_limit)?;
         output.pagination_mut().set_limit(limit);
         Ok(())
     }
@@ -215,11 +213,13 @@ impl<'a> Parser<'a> {
 
     /// Resolve existence or comparison syntax into an authorized, typed filter node.
     fn parse_filter(&self, parameter: &str) -> RqsResult<Filter> {
-        let (field_name, op, value) = split_filter(parameter)?;
+        let (field_name, expression) = split_filter(parameter)?;
         let field = self.resolve_field(field_name)?;
-        match op {
-            FilterOp::Exists | FilterOp::NotExists => Ok(Filter::new(field, op, None)),
-            _ => build_value_filter(field, op, value, self.config.limits()),
+        match expression {
+            Expression::Presence(present) => Ok(Filter::presence(field, present)),
+            Expression::Comparison(op, value) => {
+                build_value_filter(field, op, value, self.config.limits())
+            }
         }
     }
 
@@ -236,15 +236,23 @@ impl<'a> Parser<'a> {
     }
 }
 
+/// Syntax identified before catalog authorization and value parsing.
+enum Expression<'a> {
+    /// Bare or negated field name.
+    Presence(bool),
+    /// Field-boundary operator and the complete remaining value.
+    Comparison(Comparison, &'a str),
+}
+
 /// Split at the first comparison character and consume the longest supported operator there;
 /// preserve later operator characters as value data.
-fn split_filter(parameter: &str) -> RqsResult<(&str, FilterOp, &str)> {
+fn split_filter(parameter: &str) -> RqsResult<(&str, Expression<'_>)> {
     if let Some(field) = parameter.strip_prefix('!') {
-        return Ok((field, FilterOp::NotExists, ""));
+        return Ok((field, Expression::Presence(false)));
     }
 
     let Some(boundary) = parameter.find(['!', '>', '<', '=']) else {
-        return Ok((parameter, FilterOp::Exists, ""));
+        return Ok((parameter, Expression::Presence(true)));
     };
     let (field, expression) = parameter.split_at(boundary);
     if field.is_empty() {
@@ -252,19 +260,28 @@ fn split_filter(parameter: &str) -> RqsResult<(&str, FilterOp, &str)> {
     }
 
     for (token, op) in [
-        (">=", FilterOp::Gte),
-        ("<=", FilterOp::Lte),
-        ("!=", FilterOp::Ne),
-        (">", FilterOp::Gt),
-        ("<", FilterOp::Lt),
-        ("=", FilterOp::Eq),
+        (">=", Comparison::Gte),
+        ("<=", Comparison::Lte),
+        ("!=", Comparison::Ne),
+        (">", Comparison::Gt),
+        ("<", Comparison::Lt),
+        ("=", Comparison::Eq),
     ] {
         if let Some(value) = expression.strip_prefix(token) {
-            return Ok((field, op, value));
+            return Ok((field, Expression::Comparison(op, value)));
         }
     }
 
     Err(RqsError::InvalidOperator)
+}
+
+/// Validate an explicit limit against both the pagination grammar and the endpoint cap.
+fn parse_limit(value: &str, max_limit: u64) -> RqsResult<u64> {
+    let limit = parse_pagination_value("limit", value)?;
+    if limit > max_limit {
+        return Err(RqsError::LimitTooLarge { max_limit });
+    }
+    Ok(limit)
 }
 
 /// Parse an unsigned decimal control, treating empty input as zero and distinguishing negative

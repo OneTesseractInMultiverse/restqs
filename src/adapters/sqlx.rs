@@ -12,8 +12,15 @@
 //! SQLite rejects all regex. Patterns retain the database's native regex syntax
 //! and are always passed as bind values.
 
+use std::{
+    fmt::{self, Write},
+    ops::RangeInclusive,
+};
+
 use crate::{
-    FieldRef, Filter, FilterOp, RqsError, RqsQuery, RqsResult, RqsValue, SortDirection, SortTerm,
+    FieldRef, Filter, RegexLiteral, RqsError, RqsQuery, RqsResult, RqsValue, SortDirection,
+    SortTerm,
+    filter::{Comparison, Predicate},
 };
 
 pub use super::sqlx_columns::SqlxColumnMap;
@@ -230,33 +237,29 @@ impl<'a> FragmentBuilder<'a> {
     /// path.
     fn filter_clause(&mut self, filter: &Filter) -> RqsResult<String> {
         let column = quoted_field(self.dialect, self.columns, filter.field())?;
-        match filter.op() {
-            FilterOp::Exists => Ok(format!("{column} IS NOT NULL")),
-            FilterOp::NotExists => Ok(format!("{column} IS NULL")),
-            FilterOp::Regex => self.regex_clause(filter, &column),
-            FilterOp::In | FilterOp::NotIn => self.list_clause(filter, &column),
-            FilterOp::Eq => self.comparison_clause(filter, &column, "="),
-            FilterOp::Ne => self.comparison_clause(filter, &column, "<>"),
-            FilterOp::Gt => self.comparison_clause(filter, &column, ">"),
-            FilterOp::Gte => self.comparison_clause(filter, &column, ">="),
-            FilterOp::Lt => self.comparison_clause(filter, &column, "<"),
-            FilterOp::Lte => self.comparison_clause(filter, &column, "<="),
+        match filter.predicate() {
+            Predicate::Exists => Ok(format!("{column} IS NOT NULL")),
+            Predicate::NotExists => Ok(format!("{column} IS NULL")),
+            Predicate::Regex(literal) => self.regex_clause(literal, &column),
+            Predicate::Compare(Comparison::Eq, RqsValue::List(values)) => {
+                self.list_clause(values, &column, "IN")
+            }
+            Predicate::Compare(Comparison::Ne, RqsValue::List(values)) => {
+                self.list_clause(values, &column, "NOT IN")
+            }
+            Predicate::Compare(op, value) => {
+                self.comparison_clause(value, &column, comparison_operator(*op))
+            }
         }
     }
 
-    /// Produce a null predicate without binding, or bind a scalar and format its comparison;
-    /// reject missing operands.
+    /// Translate nulls directly or bind the comparison operand.
     fn comparison_clause(
         &mut self,
-        filter: &Filter,
+        value: &RqsValue,
         column: &str,
         operator: &str,
     ) -> RqsResult<String> {
-        let Some(value) = filter.value() else {
-            return Err(RqsError::AdapterUnsupported {
-                feature: "missing value",
-            });
-        };
         if let Some(clause) = null_comparison_clause(column, operator, value)? {
             return Ok(clause);
         }
@@ -264,47 +267,25 @@ impl<'a> FragmentBuilder<'a> {
         Ok(format_comparison(column, operator, &placeholder))
     }
 
-    /// Expand nonempty membership operands into individual placeholders; reject missing lists and
-    /// incompatible operators.
-    fn list_clause(&mut self, filter: &Filter, column: &str) -> RqsResult<String> {
-        let Some(RqsValue::List(values)) = filter.value() else {
-            return Err(RqsError::AdapterUnsupported {
-                feature: "list value",
-            });
-        };
-        if values.is_empty() {
-            return Err(RqsError::AdapterUnsupported {
-                feature: "empty list",
-            });
-        }
-        let placeholders = values
-            .iter()
-            .map(|value| self.push_bind(value.clone()))
-            .collect::<RqsResult<Vec<_>>>()?
-            .join(", ");
-        let operator = match filter.op() {
-            FilterOp::In => "IN",
-            FilterOp::NotIn => "NOT IN",
-            _ => {
-                return Err(RqsError::AdapterUnsupported {
-                    feature: "list operator",
-                });
-            }
-        };
-        Ok(format!("{column} {operator} ({placeholders})"))
+    /// Check all positions before adding the membership operands in request order.
+    fn list_clause(
+        &mut self,
+        values: &[RqsValue],
+        column: &str,
+        operator: &str,
+    ) -> RqsResult<String> {
+        let positions =
+            membership_positions(self.first_bind_position, self.binds.len(), values.len())?;
+        let clause = membership_sql(self.dialect, column, operator, positions);
+        self.binds.extend_from_slice(values);
+        Ok(clause)
     }
 
-    /// Check adapter opt-in, literal presence, and dialect flag support before binding the raw
-    /// pattern.
-    fn regex_clause(&mut self, filter: &Filter, column: &str) -> RqsResult<String> {
+    /// Check adapter opt-in and dialect flag support before binding the raw pattern.
+    fn regex_clause(&mut self, regex: &RegexLiteral, column: &str) -> RqsResult<String> {
         if !self.regex_enabled {
             return Err(RqsError::AdapterUnsupported { feature: "regex" });
         }
-        let Some(regex) = filter.regex_literal() else {
-            return Err(RqsError::AdapterUnsupported {
-                feature: "regex literal",
-            });
-        };
         let operator = regex_operator(self.dialect, regex.flags())?;
         let placeholder = self.push_bind(RqsValue::Text(regex.pattern().to_owned()))?;
         Ok(format_comparison(column, operator, &placeholder))
@@ -314,7 +295,7 @@ impl<'a> FragmentBuilder<'a> {
     /// bind state unchanged on overflow.
     fn push_bind(&mut self, value: RqsValue) -> RqsResult<String> {
         let position = bind_position(self.first_bind_position, self.binds.len())?;
-        let placeholder = format_placeholder(self.dialect, position);
+        let placeholder = Placeholder(self.dialect, position).to_string();
         self.binds.push(value);
         Ok(placeholder)
     }
@@ -336,11 +317,70 @@ fn bind_position(first: usize, preceding_binds: usize) -> RqsResult<usize> {
         .ok_or(RqsError::BindPositionOverflow)
 }
 
-/// Format a placeholder for an explicit one-based bind position.
-fn format_placeholder(dialect: SqlDialect, position: usize) -> String {
-    match dialect {
-        SqlDialect::Postgres => format!("${position}"),
-        SqlDialect::MySql | SqlDialect::Sqlite => "?".to_owned(),
+/// Map core scalar comparisons to their SQL spelling.
+fn comparison_operator(op: Comparison) -> &'static str {
+    match op {
+        Comparison::Eq => "=",
+        Comparison::Ne => "<>",
+        Comparison::Gt => ">",
+        Comparison::Gte => ">=",
+        Comparison::Lt => "<",
+        Comparison::Lte => "<=",
+    }
+}
+
+/// Check both inclusive bounds so the last representable position is usable on every dialect.
+fn membership_positions(
+    start: usize,
+    preceding: usize,
+    count: usize,
+) -> RqsResult<RangeInclusive<usize>> {
+    let offset = count.checked_sub(1).ok_or(RqsError::AdapterUnsupported {
+        feature: "empty list",
+    })?;
+    let first = bind_position(start, preceding)?;
+    Ok(first..=bind_position(first, offset)?)
+}
+
+/// Write a membership predicate into one buffer sized for the longest placeholder.
+fn membership_sql(
+    dialect: SqlDialect,
+    column: &str,
+    operator: &str,
+    positions: RangeInclusive<usize>,
+) -> String {
+    let first = *positions.start();
+    let last = *positions.end();
+    let width = match dialect {
+        SqlDialect::Postgres => 2 + last.ilog10() as usize,
+        SqlDialect::MySql | SqlDialect::Sqlite => 1,
+    };
+    let mut sql =
+        String::with_capacity(column.len() + operator.len() + 4 + (last - first + 1) * (width + 2));
+    sql.push_str(column);
+    sql.push(' ');
+    sql.push_str(operator);
+    sql.push_str(" (");
+    for position in positions {
+        if position != first {
+            sql.push_str(", ");
+        }
+        // Both the String writer and the built-in unsigned integer formatter are infallible.
+        let _ = write!(sql, "{}", Placeholder(dialect, position));
+    }
+    sql.push(')');
+    sql
+}
+
+/// Render directly into the destination, including anonymous placeholders for positional drivers.
+struct Placeholder(SqlDialect, usize);
+
+impl fmt::Display for Placeholder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.0 {
+            SqlDialect::Postgres => write!(f, "${}", self.1),
+            SqlDialect::MySql | SqlDialect::Sqlite => f.write_str("?"),
+        }
     }
 }
 
@@ -438,20 +478,20 @@ fn quoted_field(
 
 /// Quote each segment of a previously validated dotted column identifier independently.
 fn quote_column(dialect: SqlDialect, column: &str) -> String {
-    column
-        .split('.')
-        .map(|part| quote_identifier(dialect, part))
-        .collect::<Vec<_>>()
-        .join(".")
-}
-
-/// Quote an already validated ASCII identifier segment for the dialect; this is not an
-/// arbitrary-string escaping API.
-fn quote_identifier(dialect: SqlDialect, value: &str) -> String {
-    match dialect {
-        SqlDialect::Postgres | SqlDialect::Sqlite => format!("\"{value}\""),
-        SqlDialect::MySql => format!("`{value}`"),
+    let quote = match dialect {
+        SqlDialect::Postgres | SqlDialect::Sqlite => '"',
+        SqlDialect::MySql => '`',
+    };
+    let mut sql = String::with_capacity(column.len() + 2 * column.split('.').count());
+    for (index, segment) in column.split('.').enumerate() {
+        if index != 0 {
+            sql.push('.');
+        }
+        sql.push(quote);
+        sql.push_str(segment);
+        sql.push(quote);
     }
+    sql
 }
 
 #[cfg(test)]
@@ -461,22 +501,22 @@ mod tests {
 
     #[test]
     fn postgres_placeholder_formats_the_first_position() {
-        assert_eq!(format_placeholder(SqlDialect::Postgres, 1), "$1");
+        assert_eq!(Placeholder(SqlDialect::Postgres, 1).to_string(), "$1");
     }
 
     #[test]
     fn postgres_placeholder_formats_an_explicit_later_position() {
-        assert_eq!(format_placeholder(SqlDialect::Postgres, 12), "$12");
+        assert_eq!(Placeholder(SqlDialect::Postgres, 12).to_string(), "$12");
     }
 
     #[test]
     fn mysql_placeholder_does_not_include_the_position() {
-        assert_eq!(format_placeholder(SqlDialect::MySql, 12), "?");
+        assert_eq!(Placeholder(SqlDialect::MySql, 12).to_string(), "?");
     }
 
     #[test]
     fn sqlite_placeholder_does_not_include_the_position() {
-        assert_eq!(format_placeholder(SqlDialect::Sqlite, 12), "?");
+        assert_eq!(Placeholder(SqlDialect::Sqlite, 12).to_string(), "?");
     }
 
     /// Build the trusted status, age, timestamp, and email mapping used by adapter invariant
@@ -517,13 +557,14 @@ mod tests {
         query
     }
 
+    /// Assemble a one-comparison plan through the same checked constructor used by the parser.
+    fn comparison_query(field: FieldRef, op: Comparison, value: RqsValue) -> RqsResult<RqsQuery> {
+        Filter::comparison(field, op, value).map(query_with_filter)
+    }
+
     #[test]
     fn adapter_build_covers_unit_public_query_path() -> RqsResult<()> {
-        let mut query = query_with_filter(Filter::new(
-            integer_field(),
-            FilterOp::Gte,
-            Some(RqsValue::Integer(18)),
-        ));
+        let mut query = comparison_query(integer_field(), Comparison::Gte, RqsValue::Integer(18))?;
         query.set_sort(vec![SortTerm::new(datetime_field(), SortDirection::Desc)]);
         query.set_projection(Projection::new(vec![text_field()]));
         query.pagination_mut().set_limit(10);
@@ -561,11 +602,7 @@ mod tests {
 
     #[test]
     fn adapter_build_covers_unit_build_error_path() -> RqsResult<()> {
-        let query = query_with_filter(Filter::new(
-            text_field(),
-            FilterOp::In,
-            Some(RqsValue::List(Vec::new())),
-        ));
+        let query = comparison_query(text_field(), Comparison::Eq, RqsValue::List(Vec::new()))?;
         let result = SqlxAdapter::new(SqlDialect::Postgres, columns()?)
             .build(&query)
             .map_err(|error| error.error_code());
@@ -576,11 +613,7 @@ mod tests {
 
     #[test]
     fn adapter_build_covers_unit_mysql_path() -> RqsResult<()> {
-        let query = query_with_filter(Filter::new(
-            integer_field(),
-            FilterOp::Eq,
-            Some(RqsValue::Integer(18)),
-        ));
+        let query = comparison_query(integer_field(), Comparison::Eq, RqsValue::Integer(18))?;
         let result = SqlxAdapter::new(SqlDialect::MySql, columns()?)
             .build(&query)
             .map(|parts| parts.where_clause);
@@ -591,7 +624,7 @@ mod tests {
 
     #[test]
     fn adapter_build_covers_unit_not_exists_path() -> RqsResult<()> {
-        let query = query_with_filter(Filter::new(text_field(), FilterOp::NotExists, None));
+        let query = query_with_filter(Filter::presence(text_field(), false));
         let result = SqlxAdapter::new(SqlDialect::Postgres, columns()?)
             .build(&query)
             .map(|parts| parts.where_clause);
@@ -602,11 +635,7 @@ mod tests {
 
     #[test]
     fn adapter_build_covers_unit_not_equal_path() -> RqsResult<()> {
-        let query = query_with_filter(Filter::new(
-            integer_field(),
-            FilterOp::Ne,
-            Some(RqsValue::Integer(18)),
-        ));
+        let query = comparison_query(integer_field(), Comparison::Ne, RqsValue::Integer(18))?;
         let result = SqlxAdapter::new(SqlDialect::Postgres, columns()?)
             .build(&query)
             .map(|parts| parts.where_clause);
@@ -617,11 +646,7 @@ mod tests {
 
     #[test]
     fn adapter_build_covers_unit_greater_than_path() -> RqsResult<()> {
-        let query = query_with_filter(Filter::new(
-            integer_field(),
-            FilterOp::Gt,
-            Some(RqsValue::Integer(18)),
-        ));
+        let query = comparison_query(integer_field(), Comparison::Gt, RqsValue::Integer(18))?;
         let result = SqlxAdapter::new(SqlDialect::Postgres, columns()?)
             .build(&query)
             .map(|parts| parts.where_clause);
@@ -632,11 +657,7 @@ mod tests {
 
     #[test]
     fn adapter_build_covers_unit_less_than_path() -> RqsResult<()> {
-        let query = query_with_filter(Filter::new(
-            integer_field(),
-            FilterOp::Lt,
-            Some(RqsValue::Integer(18)),
-        ));
+        let query = comparison_query(integer_field(), Comparison::Lt, RqsValue::Integer(18))?;
         let result = SqlxAdapter::new(SqlDialect::Postgres, columns()?)
             .build(&query)
             .map(|parts| parts.where_clause);
@@ -647,11 +668,7 @@ mod tests {
 
     #[test]
     fn adapter_build_covers_unit_less_than_or_equal_path() -> RqsResult<()> {
-        let query = query_with_filter(Filter::new(
-            integer_field(),
-            FilterOp::Lte,
-            Some(RqsValue::Integer(18)),
-        ));
+        let query = comparison_query(integer_field(), Comparison::Lte, RqsValue::Integer(18))?;
         let result = SqlxAdapter::new(SqlDialect::Postgres, columns()?)
             .build(&query)
             .map(|parts| parts.where_clause);
@@ -662,7 +679,7 @@ mod tests {
 
     #[test]
     fn adapter_build_covers_unit_exists_path() -> RqsResult<()> {
-        let query = query_with_filter(Filter::new(text_field(), FilterOp::Exists, None));
+        let query = query_with_filter(Filter::presence(text_field(), true));
         let result = SqlxAdapter::new(SqlDialect::Postgres, columns()?)
             .build(&query)
             .map(|parts| parts.where_clause);
@@ -750,11 +767,8 @@ mod tests {
 
     #[test]
     fn adapter_build_covers_unit_in_path() -> RqsResult<()> {
-        let query = query_with_filter(Filter::new(
-            text_field(),
-            FilterOp::In,
-            Some(RqsValue::List(vec![RqsValue::Text("active".to_owned())])),
-        ));
+        let statuses = RqsValue::List(vec![RqsValue::Text("active".to_owned())]);
+        let query = comparison_query(text_field(), Comparison::Eq, statuses)?;
         let result = SqlxAdapter::new(SqlDialect::Postgres, columns()?)
             .build(&query)
             .map(|parts| parts.where_clause);
@@ -765,11 +779,8 @@ mod tests {
 
     #[test]
     fn adapter_build_covers_unit_not_in_path() -> RqsResult<()> {
-        let query = query_with_filter(Filter::new(
-            text_field(),
-            FilterOp::NotIn,
-            Some(RqsValue::List(vec![RqsValue::Text("active".to_owned())])),
-        ));
+        let statuses = RqsValue::List(vec![RqsValue::Text("active".to_owned())]);
+        let query = comparison_query(text_field(), Comparison::Ne, statuses)?;
         let result = SqlxAdapter::new(SqlDialect::Postgres, columns()?)
             .build(&query)
             .map(|parts| parts.where_clause);
@@ -783,7 +794,7 @@ mod tests {
 
     #[test]
     fn null_comparison_preserves_existing_bind_state() -> RqsResult<()> {
-        let filter = Filter::new(text_field(), FilterOp::Eq, Some(RqsValue::Null));
+        let filter = Filter::comparison(text_field(), Comparison::Eq, RqsValue::Null)?;
         let columns = columns()?;
         let mut builder = FragmentBuilder::new(SqlDialect::Postgres, false, &columns, 1);
         builder.binds.push(RqsValue::Integer(18));
@@ -794,62 +805,33 @@ mod tests {
     }
 
     #[test]
-    fn comparison_filter_without_value_is_rejected() -> RqsResult<()> {
-        let filter = Filter::new(text_field(), FilterOp::Eq, None);
-        let columns = columns()?;
-        let mut builder = FragmentBuilder::new(SqlDialect::Postgres, false, &columns, 1);
-        let error = builder
-            .filter_clause(&filter)
-            .map_err(|error| error.error_code());
-
-        assert_eq!(error, Err("adapter_unsupported"));
-        Ok(())
-    }
-
-    #[test]
-    fn list_filter_without_list_value_is_rejected() -> RqsResult<()> {
-        let filter = Filter::new(
-            text_field(),
-            FilterOp::In,
-            Some(RqsValue::Text("active".to_owned())),
+    fn membership_range_can_end_at_maximum_position() -> RqsResult<()> {
+        let positions = membership_positions(usize::MAX - 1, 0, 2)?;
+        assert_eq!(
+            membership_sql(SqlDialect::Postgres, "age", "IN", positions),
+            format!("age IN (${}, ${})", usize::MAX - 1, usize::MAX)
         );
-        let columns = columns()?;
-        let mut builder = FragmentBuilder::new(SqlDialect::Postgres, false, &columns, 1);
-        let error = builder
-            .filter_clause(&filter)
-            .map_err(|error| error.error_code());
-
-        assert_eq!(error, Err("adapter_unsupported"));
         Ok(())
     }
 
     #[test]
-    fn list_clause_rejects_non_list_operator() -> RqsResult<()> {
-        let filter = Filter::new(
-            text_field(),
-            FilterOp::Eq,
-            Some(RqsValue::List(vec![RqsValue::Text("active".to_owned())])),
+    fn overflowing_membership_preserves_preceding_binds() -> RqsResult<()> {
+        let columns = columns()?;
+        let mut builder = FragmentBuilder::new(SqlDialect::MySql, false, &columns, usize::MAX - 1);
+        builder.push_bind(RqsValue::Integer(18))?;
+        let _ = builder.list_clause(&[RqsValue::Integer(1), RqsValue::Integer(2)], "age", "IN");
+        assert_eq!(builder.binds, vec![RqsValue::Integer(18)]);
+        Ok(())
+    }
+
+    #[test]
+    fn anonymous_membership_checks_last_position() -> RqsResult<()> {
+        let columns = columns()?;
+        let mut builder = FragmentBuilder::new(SqlDialect::Sqlite, false, &columns, usize::MAX);
+        assert_eq!(
+            builder.list_clause(&[RqsValue::Null, RqsValue::Null], "age", "NOT IN"),
+            Err(RqsError::BindPositionOverflow)
         );
-        let columns = columns()?;
-        let mut builder = FragmentBuilder::new(SqlDialect::Postgres, false, &columns, 1);
-        let error = builder
-            .list_clause(&filter, "\"users\".\"status\"")
-            .map_err(|error| error.error_code());
-
-        assert_eq!(error, Err("adapter_unsupported"));
-        Ok(())
-    }
-
-    #[test]
-    fn regex_filter_without_literal_is_rejected() -> RqsResult<()> {
-        let filter = Filter::new(text_field(), FilterOp::Regex, None);
-        let columns = columns()?;
-        let mut builder = FragmentBuilder::new(SqlDialect::Postgres, true, &columns, 1);
-        let error = builder
-            .filter_clause(&filter)
-            .map_err(|error| error.error_code());
-
-        assert_eq!(error, Err("adapter_unsupported"));
         Ok(())
     }
 

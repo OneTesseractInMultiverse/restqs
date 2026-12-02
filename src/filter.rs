@@ -91,6 +91,36 @@ impl RegexLiteral {
     }
 }
 
+/// Comparison operators that can occur at a field boundary in the input.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Comparison {
+    /// Equal to a scalar or a member of a list.
+    Eq,
+    /// Unequal to a scalar or outside a list.
+    Ne,
+    /// Greater than a scalar.
+    Gt,
+    /// Greater than or equal to a scalar.
+    Gte,
+    /// Less than a scalar.
+    Lt,
+    /// Less than or equal to a scalar.
+    Lte,
+}
+
+/// Each predicate owns precisely the operands needed for its kind.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Predicate {
+    /// Require a present field.
+    Exists,
+    /// Require an absent field.
+    NotExists,
+    /// Typed comparison; only equality and inequality accept a list.
+    Compare(Comparison, RqsValue),
+    /// Match the field against an authorized literal.
+    Regex(RegexLiteral),
+}
+
 /// One authorized predicate in an RQS plan.
 ///
 /// Scalar and membership predicates have a [`Self::value`]; existence predicates
@@ -100,35 +130,44 @@ impl RegexLiteral {
 pub struct Filter {
     /// Owned logical field metadata resolved from the catalog.
     field: FieldRef,
-    /// Normalized operator; list operands use membership and regex operands use Regex.
-    op: FilterOp,
-    /// Typed scalar or list operand; absent for existence and regex predicates.
-    value: Option<RqsValue>,
-    /// Regex literal only for Regex predicates; absent for all other operators.
-    regex: Option<RegexLiteral>,
+    /// Authorized operation and its associated operand.
+    predicate: Predicate,
 }
 
 impl Filter {
-    /// Create a filter.
-    #[must_use]
-    pub(crate) fn new(field: FieldRef, op: FilterOp, value: Option<RqsValue>) -> Self {
-        Self {
-            field,
-            op,
-            value,
-            regex: None,
-        }
+    /// Construct an existence predicate with no value.
+    pub(crate) fn presence(field: FieldRef, present: bool) -> Self {
+        let predicate = if present {
+            Predicate::Exists
+        } else {
+            Predicate::NotExists
+        };
+        Self { field, predicate }
     }
 
-    /// Create a regex filter.
-    #[must_use]
+    /// Pair a comparison with its operand, rejecting ordered list comparisons.
+    pub(crate) fn comparison(field: FieldRef, op: Comparison, value: RqsValue) -> RqsResult<Self> {
+        if matches!(value, RqsValue::List(_)) && !matches!(op, Comparison::Eq | Comparison::Ne) {
+            return Err(RqsError::InvalidOperator);
+        }
+        Ok(Self {
+            field,
+            predicate: Predicate::Compare(op, value),
+        })
+    }
+
+    /// Pair an authorized field with its regex literal.
     pub(crate) fn regex(field: FieldRef, regex: RegexLiteral) -> Self {
         Self {
             field,
-            op: FilterOp::Regex,
-            value: None,
-            regex: Some(regex),
+            predicate: Predicate::Regex(regex),
         }
+    }
+
+    /// Borrow the validated predicate for exhaustive SQL translation.
+    #[cfg(feature = "sqlx")]
+    pub(crate) fn predicate(&self) -> &Predicate {
+        &self.predicate
     }
 
     /// Return the field.
@@ -140,26 +179,46 @@ impl Filter {
     /// Return the operator.
     #[must_use]
     pub fn op(&self) -> FilterOp {
-        self.op
+        match &self.predicate {
+            Predicate::Exists => FilterOp::Exists,
+            Predicate::NotExists => FilterOp::NotExists,
+            Predicate::Regex(_) => FilterOp::Regex,
+            Predicate::Compare(Comparison::Eq, RqsValue::List(_)) => FilterOp::In,
+            Predicate::Compare(Comparison::Ne, RqsValue::List(_)) => FilterOp::NotIn,
+            Predicate::Compare(op, _) => match op {
+                Comparison::Eq => FilterOp::Eq,
+                Comparison::Ne => FilterOp::Ne,
+                Comparison::Gt => FilterOp::Gt,
+                Comparison::Gte => FilterOp::Gte,
+                Comparison::Lt => FilterOp::Lt,
+                Comparison::Lte => FilterOp::Lte,
+            },
+        }
     }
 
     /// Return the scalar/list operand, or None for existence and regex predicates.
     #[must_use]
     pub fn value(&self) -> Option<&RqsValue> {
-        self.value.as_ref()
+        match &self.predicate {
+            Predicate::Compare(_, value) => Some(value),
+            _ => None,
+        }
     }
 
     /// Return the parsed literal only for a Regex predicate; no regex engine has compiled it.
     #[must_use]
     pub fn regex_literal(&self) -> Option<&RegexLiteral> {
-        self.regex.as_ref()
+        match &self.predicate {
+            Predicate::Regex(regex) => Some(regex),
+            _ => None,
+        }
     }
 }
 
 /// Parse an RQS value into a filter.
 pub(crate) fn build_value_filter(
     field: FieldRef,
-    op: FilterOp,
+    op: Comparison,
     raw_value: &str,
     limits: ParserLimits,
 ) -> RqsResult<Filter> {
@@ -182,13 +241,12 @@ pub(crate) fn build_value_filter(
     }
 
     let value = parse_value(field.public_name(), raw_value, field.value_kind(), limits)?;
-    let op = list_operator(op, &value)?;
-    Ok(Filter::new(field, op, Some(value)))
+    Filter::comparison(field, op, value)
 }
 
 /// Accept equality only; regex inequality and ordered comparisons have no core semantics.
-fn validate_regex_operator(op: FilterOp) -> RqsResult<()> {
-    if op == FilterOp::Eq {
+fn validate_regex_operator(op: Comparison) -> RqsResult<()> {
+    if op == Comparison::Eq {
         Ok(())
     } else {
         Err(RqsError::InvalidOperator)
@@ -212,17 +270,6 @@ fn validate_regex_flags(flags: &str) -> RqsResult<()> {
         seen |= bit;
     }
     Ok(())
-}
-
-/// Normalize list equality/inequality to membership, reject ordered lists, and preserve scalar
-/// operators.
-fn list_operator(op: FilterOp, value: &RqsValue) -> RqsResult<FilterOp> {
-    match (op, value) {
-        (FilterOp::Eq, RqsValue::List(_)) => Ok(FilterOp::In),
-        (FilterOp::Ne, RqsValue::List(_)) => Ok(FilterOp::NotIn),
-        (_, RqsValue::List(_)) => Err(RqsError::InvalidOperator),
-        _ => Ok(op),
-    }
 }
 
 /// Split a leading slash literal at its last slash; return None when no closing delimiter exists.

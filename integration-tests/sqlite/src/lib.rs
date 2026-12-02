@@ -16,7 +16,7 @@ pub async fn list_sqlite_users(
     pool: &SqlitePool,
     raw: &str,
 ) -> Result<Vec<(i64, String)>, Box<dyn std::error::Error>> {
-    let query = parse(raw, &users_catalog()?)?;
+    let query = parse(raw, users_catalog()?)?;
     let statement = sqlite_users_statement(&query)?;
     // Only repository-built SQL reaches this boundary; request values remain binds.
     let mut query = sqlx::query(sqlx::AssertSqlSafe(statement.sql.as_str()));

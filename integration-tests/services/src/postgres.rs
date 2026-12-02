@@ -5,7 +5,7 @@ use sqlx::{PgPool, Row};
 
 /// Execute the documented fixed-response repository.
 pub async fn list_users(pool: &PgPool, raw: &str) -> RepositoryResult<Vec<(i64, String)>> {
-    let query = restqs::parse(raw, &crate::users::users_catalog()?)?;
+    let query = restqs::parse(raw, crate::users::users_catalog()?)?;
     let statement = crate::users::postgres_users_statement(&query)?;
     execute(pool, statement).await
 }
