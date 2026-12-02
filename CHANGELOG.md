@@ -9,6 +9,10 @@ line and migration notes for new incompatible lines, with a narrow documented se
 
 ## 0.2.3 - 2026-12-02
 
+Published on [crates.io](https://crates.io/crates/restqs/0.2.3) from tag
+[`v0.2.3`](https://github.com/OneTesseractInMultiverse/restqs/releases/tag/v0.2.3), commit
+`95f77e4e42812b4e81ee211ffe479903006d19b2`, through [the CI publication workflow](https://github.com/OneTesseractInMultiverse/restqs/actions/runs/46948300869).
+
 This patch reduces the cost of parsing and translating queries. Applications can keep their existing 0.2 query syntax,
 public API, feature flags and Rust 1.85 minimum. The library continues to have zero external dependencies.
 

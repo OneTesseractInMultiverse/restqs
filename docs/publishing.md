@@ -9,22 +9,24 @@ and its Python tests stay in `.github/` and are excluded from the crate.
 
 ## Publication Records
 
-**RestQS 0.2.2 was published on 2026-11-10** (America/Costa_Rica). Its Rust 1.85 minimum, empty default
+**RestQS 0.2.3 was published on 2026-12-02** (America/Costa_Rica). Its Rust 1.85 minimum, empty default
 features, optional `sqlx` adapter, and dependency-free manifest remain the supported library contract.
 
 | Record | Published value |
 | --- | --- |
-| Registry | [restqs 0.2.2 on crates.io](https://crates.io/crates/restqs/0.2.2) |
-| Release tag | [`v0.2.2`](https://github.com/OneTesseractInMultiverse/restqs/releases/tag/v0.2.2) |
-| Peeled commit | `401a8862a482244bb80e41192fea80a60f1e9ff1` |
-| Successful publication | [Publish run 42933852175](https://github.com/OneTesseractInMultiverse/restqs/actions/runs/42933852175) |
-| Released documentation | [API](https://docs.rs/restqs/0.2.2/restqs/) and [SQL adapter](https://docs.rs/restqs/0.2.2/restqs/adapters/sqlx/) |
+| Registry | [restqs 0.2.3 on crates.io](https://crates.io/crates/restqs/0.2.3) |
+| Release tag | [`v0.2.3`](https://github.com/OneTesseractInMultiverse/restqs/releases/tag/v0.2.3) |
+| Peeled commit | `95f77e4e42812b4e81ee211ffe479903006d19b2` |
+| Successful publication | [Publish run 46948300869](https://github.com/OneTesseractInMultiverse/restqs/actions/runs/46948300869) |
+| Released documentation | [API](https://docs.rs/restqs/0.2.3/restqs/) and [SQL adapter](https://docs.rs/restqs/0.2.3/restqs/adapters/sqlx/) |
 
-The 0.2.3 release uses [the published 0.2.2 API baseline](compatibility.md#public-api-comparison-baseline).
-The registry archive checksum and embedded source commit were verified against the immutable tag.
+Use the [published 0.2.3 API baseline](compatibility.md#public-api-comparison-baseline) for the next compatible release.
+The verified registry archive has SHA-256 `0e07dfadc6e0adb069be7a1a48d103544d356174778e016bb982ec935e569e94`. Its embedded source commit matches the release tag.
 
 Previous publications remain unchanged:
 
+- [0.2.2](https://github.com/OneTesseractInMultiverse/restqs/releases/tag/v0.2.2), published on 2026-11-10 from
+  `401a8862a482244bb80e41192fea80a60f1e9ff1` through [Publish run 42933852175](https://github.com/OneTesseractInMultiverse/restqs/actions/runs/42933852175).
 - [0.2.1](https://github.com/OneTesseractInMultiverse/restqs/releases/tag/v0.2.1), published on 2026-10-26 from
   `df4606ec519614f15361f53ae5d9fe922a48cc4e` through [Publish run 40400089944](https://github.com/OneTesseractInMultiverse/restqs/actions/runs/40400089944).
 - [0.2.0](https://github.com/OneTesseractInMultiverse/restqs/releases/tag/v0.2.0), published on 2026-09-26 from
