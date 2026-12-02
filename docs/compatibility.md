@@ -2,8 +2,7 @@
 
 RestQS follows Cargo's compatible release lines and adds explicit guarantees for query behavior, error codes, and the
 minimum supported Rust version (MSRV). Being pre-1.0 does not make patch releases unrestricted. This policy applies to
-releases from 0.2 onward; it does not change previously published artifacts. **0.2.2 is the current published release
-and API comparison baseline**. When reading an older package, consult the
+releases from 0.2 onward; it does not change previously published artifacts. For the latest published API comparison baseline, consult the
 [current repository baseline](https://github.com/OneTesseractInMultiverse/restqs/blob/main/docs/compatibility.md#public-api-comparison-baseline).
 Earlier comparisons remain below as migration history.
 
@@ -92,7 +91,7 @@ MSRV. Keep installation examples clear about that distinction.
 
 ## Public API Comparison Baseline
 
-Use published **0.2.2** as the baseline for the next compatible 0.2.x update. This baseline is also recorded in
+The 0.2.3 release is compared against published **0.2.2**. This baseline is also recorded in
 [the current repository policy](https://github.com/OneTesseractInMultiverse/restqs/blob/main/docs/compatibility.md#public-api-comparison-baseline).
 
 - Tag: [`v0.2.2`](https://github.com/OneTesseractInMultiverse/restqs/releases/tag/v0.2.2).

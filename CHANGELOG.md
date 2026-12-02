@@ -7,29 +7,31 @@ line and migration notes for new incompatible lines, with a narrow documented se
 
 ## Unreleased
 
+## 0.2.3 - 2026-12-02
+
+This patch reduces the cost of parsing and translating queries. Applications can keep their existing 0.2 query syntax,
+public API, feature flags and Rust 1.85 minimum. The library continues to have zero external dependencies.
+
 ### Performance
 
-- Borrow plain query components during parsing. Returned plans continue to own their data.
-- Render mapped SQL identifiers and membership placeholders directly into their destination strings.
-- Reuse field catalogs and dialect adapters across requests in the fixed users repository examples.
-- Add `make benchmark` for repeatable parser and adapter measurements.
+- Plain query components borrow their original UTF-8 during decoding. Returned query plans still own their fields and values.
+- The SQL adapter quotes mapped identifiers and writes membership placeholders directly into their destination strings.
+  It validates the entire bind range before appending list values.
+- Across five in-memory workloads, median parse-and-build time fell 26–47% on an Apple M5 with Rust 1.100.0.
+  A 100-item PostgreSQL membership build fell from 4.43 to 1.40 µs. Parsing that list alone moved from 1.84 to 1.86 µs.
+  These measurements exclude database execution. [Benchmark methodology and results](https://github.com/OneTesseractInMultiverse/restqs/pull/95)
+- The fixed users repository examples reuse immutable field catalogs and dialect adapters across requests.
+  Regex-enabled endpoints retain their separate authorization policy.
 
-### Security
+### Development and security
 
-- Update both database test fixtures to url 2.5.9 for RUSTSEC-2026-0592. The published crate has no URL dependency.
-- Update the CI database services to PostgreSQL 18.7 and MySQL 26.10.0 for upstream security fixes.
-- Refresh the audit, coverage, fuzzing and API comparison tools to build with patched dependencies. CI audits the
-  maintained fuzzing and API comparison lockfiles with warnings denied.
-
-### Development
-
-- Update the SQLx fixture and API-checker lockfiles to pin-project-lite 0.2.19 after the registry yanked their previous versions.
-- Refresh compatible isolated test dependencies: cc 1.11.2, mio 1.2.5, rand 0.10.4, and rustls-webpki 0.103.17.
-- Update the maintainer API comparison tool to cargo-semver-checks 0.51.0 for upstream security hardening and lint fixes.
-  Correct its installation recipe to resolve patched dependencies instead of restoring the upstream lockfile's six
-  vulnerability advisories and two unsoundness warnings; keep repository locked-build and audit requirements.
-- Preserve the patched SQLite upstream pin, Rust 1.85 property-test constraints, and the published 0.2.2 API baseline.
-  These maintenance updates do not change the library, its dependency-free manifest, or its release version.
+- Filters pair operators with their operands. The parser validates pagination limits before updating the plan.
+- Add `make benchmark` to measure parsing, SQL translation and the combined path independently.
+- Update the PostgreSQL/MySQL test fixture to SQLx 0.9.1. Both database fixtures use the patched URL dependency for
+  RUSTSEC-2026-0592. The SQLite fixture retains its reviewed upstream SQLx revision.
+- Update the CI database images to PostgreSQL 18.7 and MySQL 26.10.0. Refresh isolated test dependencies, the audit,
+  coverage and fuzz tools, and the API checker. The fixture and API-checker lockfiles use pin-project-lite 0.2.19
+  after the registry yanked their previous versions.
 
 ## 0.2.2 - 2026-11-10
 

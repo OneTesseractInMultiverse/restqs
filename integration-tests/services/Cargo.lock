@@ -726,7 +726,7 @@ dependencies = [
 
 [[package]]
 name = "restqs"
-version = "0.2.2"
+version = "0.2.3"
 
 [[package]]
 name = "restqs-service-tests"
