@@ -23,6 +23,7 @@ line and migration notes for new incompatible lines, with a narrow documented se
 
 ### Development
 
+- Update the SQLx fixture and API-checker lockfiles to pin-project-lite 0.2.19 after the registry yanked their previous versions.
 - Refresh compatible isolated test dependencies: cc 1.11.2, mio 1.2.5, rand 0.10.4, and rustls-webpki 0.103.17.
 - Update the maintainer API comparison tool to cargo-semver-checks 0.51.0 for upstream security hardening and lint fixes.
   Correct its installation recipe to resolve patched dependencies instead of restoring the upstream lockfile's six
