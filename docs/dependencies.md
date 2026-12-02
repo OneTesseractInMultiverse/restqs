@@ -4,9 +4,8 @@ The published library has **no runtime or development dependencies**, including 
 External drivers and test tools live in separate unpublished crates. Updating them does not raise the library's
 Rust 1.85 minimum or change a previously published crate.
 
-This inventory describes the current repository checkout after the 0.2.2 release. The published
-[`v0.2.2` snapshot](https://github.com/OneTesseractInMultiverse/restqs/tree/v0.2.2) retains its original dependency inventory;
-subsequent development updates are recorded under Unreleased in [the changelog](../CHANGELOG.md).
+This inventory describes the dependencies used to develop and test RestQS 0.2.3. Each release tag preserves the
+dependency inventory for that version. [Release history](../CHANGELOG.md)
 
 ## Current Direct Dependencies
 
