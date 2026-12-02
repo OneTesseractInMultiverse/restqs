@@ -27,13 +27,13 @@ pub(super) fn validate_new_filter(key: &FilterKey, seen: &BTreeSet<FilterKey>) -
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Field, FilterOp, RqsValue, ValueKind};
+    use crate::{Field, RqsValue, ValueKind, filter::Comparison};
 
     #[test]
     fn filter_identity_ignores_its_value() -> RqsResult<()> {
         let field = Field::new("age", ValueKind::Integer)?.to_ref();
-        let first = Filter::new(field.clone(), FilterOp::Gte, Some(RqsValue::Integer(18)));
-        let second = Filter::new(field, FilterOp::Gte, Some(RqsValue::Integer(21)));
+        let first = Filter::comparison(field.clone(), Comparison::Gte, RqsValue::Integer(18))?;
+        let second = Filter::comparison(field, Comparison::Gte, RqsValue::Integer(21))?;
 
         assert_eq!(filter_key(&first), filter_key(&second));
         Ok(())

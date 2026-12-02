@@ -18,7 +18,7 @@ type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 fn statement(raw: &str, policy: QueryBudget, postgres: bool) -> TestResult<SqlStatement> {
     let catalog = users::users_catalog()?;
     let parser = Parser::with_config(
-        &catalog,
+        catalog,
         ParserConfig::with_limits(ParserLimits {
             max_limit: u64::MAX,
             ..ParserLimits::default()

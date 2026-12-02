@@ -18,13 +18,13 @@ type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 /// Build the fixture's PostgreSQL statement from raw input, propagating parse and repository
 /// errors.
 fn postgres(raw: &str) -> TestResult<SqlStatement> {
-    let query = parse(raw, &users_catalog()?)?;
+    let query = parse(raw, users_catalog()?)?;
     postgres_users_statement(&query)
 }
 
 /// Build the fixture's SQLite statement from raw input, propagating parse and repository errors.
 fn sqlite(raw: &str) -> TestResult<SqlStatement> {
-    let query = parse(raw, &users_catalog()?)?;
+    let query = parse(raw, users_catalog()?)?;
     sqlite_users_statement(&query)
 }
 
@@ -271,4 +271,13 @@ fn sqlite_rejects_unknown_sort_fields() {
         sqlite("sort=secret").map_err(|error| error.to_string()),
         Err("field secret is not allowed".to_owned())
     );
+}
+
+#[test]
+fn default_users_catalog_rejects_name_regex() -> TestResult {
+    assert_eq!(
+        parse("name=/alice/", users_catalog()?).map_err(|error| error.error_code()),
+        Err("regex_disabled")
+    );
+    Ok(())
 }

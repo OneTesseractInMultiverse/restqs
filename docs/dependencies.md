@@ -20,7 +20,7 @@ preparation remains resolved by the upstream pin described below.
 
 | Dependency | Version | Scope |
 | --- | --- | --- |
-| [SQLx](https://crates.io/crates/sqlx) | 0.9.0 release for PostgreSQL/MySQL; upstream revision `10462fa4` for SQLite | Execution fixtures; Rust 1.94+ |
+| [SQLx](https://crates.io/crates/sqlx) | 0.9.1 release for PostgreSQL/MySQL; upstream revision `10462fa4` for SQLite | Execution fixtures; Rust 1.94+ |
 | [Tokio](https://crates.io/crates/tokio) | 1.54.1 | Async fixture runtimes |
 | [Proptest](https://crates.io/crates/proptest) | 1.11.0 | Generated properties; Rust 1.85+ |
 | [Syn](https://crates.io/crates/syn) | 3.0.10 | Syntax-aware assertion-policy checker |
@@ -31,7 +31,7 @@ SQLite uses `libsqlite3-sys` 0.39.1 and bundled SQLite 3.54.1. Released SQLx 0.9
 so the SQLite fixture temporarily pins SQLx to upstream commit
 [`10462fa4414c6c7f1ed1d39bb31678e3b726878c`](https://github.com/transact-rs/sqlx/commit/10462fa4414c6c7f1ed1d39bb31678e3b726878c).
 This revision permits patched 0.39.x and includes upstream changes since the 0.9.0 release; the complete SQLite
-execution suite validates that snapshot. PostgreSQL/MySQL keep the published 0.9.0 dependency. Both driver fixtures
+execution suite validates that snapshot. PostgreSQL/MySQL use the published 0.9.1 dependency. Both driver fixtures
 require Rust 1.94 and run on stable CI; core, property, and policy-checker tests retain Rust 1.85 checks.
 
 [RUSTSEC-2026-0459](https://github.com/RustSec/advisory-db/blob/main/crates/libsqlite3-sys/RUSTSEC-2026-0459.md)
@@ -81,7 +81,7 @@ Production database upgrades are application-owned; these services are disposabl
 
 The service fixture uses ctutils 0.4.8, rustls 0.23.46, rustls-webpki 0.103.17, and webpki-roots 1.0.12 to resolve
 RUSTSEC-2026-0385, RUSTSEC-2026-0346 through RUSTSEC-2026-0349, RUSTSEC-2026-0382, and RUSTSEC-2026-0381.
-All six manifest scopes must pass the release audit.
+The benchmark harness depends only on the local RestQS checkout. All seven manifest scopes must pass the release audit.
 
 ## Transitive Constraints
 
@@ -104,7 +104,7 @@ no newer releases, and current versions still need behavior tests.
 
 ## Update Procedure
 
-Dependabot checks all six Cargo manifest scopes and GitHub Actions weekly. Review image and tool pins against upstream
+Dependabot checks all seven Cargo manifest scopes and GitHub Actions weekly. Review image and tool pins against upstream
 release metadata as part of dependency maintenance; `latest` tags are discovery aids, never committed deployment pins.
 
 1. Check stable releases on crates.io, GitHub release/tag references, official Docker Hub tags/digests, and Rust channel

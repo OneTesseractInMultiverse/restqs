@@ -120,7 +120,7 @@ for versions, disposable Docker commands, and connection URLs. `make verify-serv
 all service tests explicitly. Each uses a fresh temporary table and single-connection pool with cleanup after errors.
 No URL means a failing setup, never a silently skipped success. Plain Cargo tests leave these service tests ignored.
 
-The service fixture uses SQLx 0.9.0 on Rust 1.94+; the core, properties, and policy checker still run on Rust 1.85. Stable CI gates merges
+The service fixture uses SQLx 0.9.1 on Rust 1.94+; the core, properties, and policy checker still run on Rust 1.85. Stable CI gates merges
 on both database services as well as SQLite. Every fixture has a separate audited lockfile and no core dependencies.
 
 ## Generated Properties and Fuzzing
@@ -203,3 +203,15 @@ Test function names describe their one expected fact; module docs explain suite 
 Before a release, inspect `cargo package --list` for obsolete or unintended files and run Clippy across the core and
 isolated crates. Delete unused implementation only when compiler/reference checks establish it has no supported role;
 preserve migration notes, historical changelog entries, and deliberately defensive adapter checks.
+
+## Performance measurements
+
+Run `make benchmark > timings.csv` from a full checkout. The isolated executable uses the release profile
+and the public parser and PostgreSQL fragment API. It warms each case and prints eleven batches as nanoseconds
+per operation. The stages measure parsing, building from an existing plan, and parsing plus building.
+Results are consumed and dropped inside the timed loop. Input, trusted catalogs and adapters are prepared once.
+
+The five cases cover scalar equality, a mixed query with sort and projection, its form-encoded counterpart,
+100 integer membership values and 64 distinct filters. Compare batch medians from the same idle machine,
+Rust toolchain, harness and profile. Database execution and application I/O are outside these measurements.
+CI runs `make check-benchmark` on stable Rust and the minimum supported toolchain.

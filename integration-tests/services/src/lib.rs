@@ -10,18 +10,30 @@ pub mod users;
 pub mod mysql;
 pub mod postgres;
 
+use std::sync::LazyLock;
+
 use budget::QueryBudget;
 use pagination::{SqlStatement, append_postgres_pagination};
 use restqs::{
-    Field, FieldCatalog, RqsError, RqsValue, ValueKind,
-    adapters::sqlx::{SqlDialect, SqlxAdapter, SqlxColumnMap, SqlxQueryParts},
+    Field, FieldCatalog, RqsError, RqsResult, RqsValue, ValueKind,
+    adapters::sqlx::{SqlDialect, SqlxAdapter, SqlxQueryParts},
     parse,
 };
 
 /// Result returned by the fixture repositories.
 pub type RepositoryResult<T> = Result<T, Box<dyn std::error::Error>>;
 
-// This separate catalog explicitly opts the fixture into regex execution.
+/// Regex-enabled field policy used exclusively by the regex fixture endpoints.
+static REGEX_CATALOG: LazyLock<RqsResult<FieldCatalog>> = LazyLock::new(regex_catalog);
+
+/// PostgreSQL translation for the regex-enabled fixture.
+static POSTGRES_REGEX: LazyLock<RqsResult<SqlxAdapter>> =
+    LazyLock::new(|| regex_adapter(SqlDialect::Postgres));
+
+/// MySQL translation for the regex-enabled fixture.
+static MYSQL_REGEX: LazyLock<RqsResult<SqlxAdapter>> =
+    LazyLock::new(|| regex_adapter(SqlDialect::MySql));
+
 /// Authorize the users fixture fields with regex permitted only for name.
 fn regex_catalog() -> restqs::RqsResult<FieldCatalog> {
     FieldCatalog::new()
@@ -32,40 +44,17 @@ fn regex_catalog() -> restqs::RqsResult<FieldCatalog> {
         .allow_boolean("active")
 }
 
-/// Map fixture logical fields explicitly to trusted users-table columns.
-fn columns() -> restqs::RqsResult<SqlxColumnMap> {
-    SqlxColumnMap::new()
-        .map("id", "users.id")?
-        .map("name", "users.name")?
-        .map("status", "users.status")?
-        .map("age", "users.age")?
-        .map("active", "users.active")
-}
-
-/// Reject selections that cannot be decoded as the fixture's fixed id/name response.
-fn validate_projection(query: &restqs::RqsQuery) -> restqs::RqsResult<()> {
-    let fields = query.projection().fields();
-    if fields.is_empty()
-        || (fields.len() == 2
-            && fields.iter().any(|f| f.public_name() == "id")
-            && fields.iter().any(|f| f.public_name() == "name"))
-    {
-        Ok(())
-    } else {
-        Err(RqsError::AdapterUnsupported {
-            feature: "users projection other than id and name",
-        })
-    }
+/// Opt into regex execution using the same trusted physical schema as the default endpoint.
+fn regex_adapter(dialect: SqlDialect) -> RqsResult<SqlxAdapter> {
+    Ok(users::users_adapter(dialect)?.allow_regex())
 }
 
 /// Parse, validate the response shape, translate with regex opt-in, and apply the default
 /// repository result budget.
-fn filter_parts(raw: &str, dialect: SqlDialect) -> RepositoryResult<SqlxQueryParts> {
-    let query = parse(raw, &regex_catalog()?)?;
-    validate_projection(&query)?;
-    let parts = SqlxAdapter::new(dialect, columns()?)
-        .allow_regex()
-        .build(&query)?;
+fn filter_parts(raw: &str, adapter: &RqsResult<SqlxAdapter>) -> RepositoryResult<SqlxQueryParts> {
+    let query = parse(raw, REGEX_CATALOG.as_ref().map_err(Clone::clone)?)?;
+    users::validate_users_projection(query.projection())?;
+    let parts = adapter.as_ref().map_err(Clone::clone)?.build(&query)?;
     Ok(QueryBudget::default().apply(parts)?)
 }
 
@@ -85,14 +74,14 @@ fn select_sql(parts: &SqlxQueryParts) -> String {
 
 /// Build bounded PostgreSQL regex SQL and append pagination after filter binds.
 fn postgres_regex_statement(raw: &str) -> RepositoryResult<SqlStatement> {
-    let parts = filter_parts(raw, SqlDialect::Postgres)?;
+    let parts = filter_parts(raw, &POSTGRES_REGEX)?;
     Ok(append_postgres_pagination(&select_sql(&parts), &parts)?)
 }
 
 /// Build bounded MySQL fragments, then assemble fixed response SQL and positional pagination
 /// binds.
 fn mysql_statement(raw: &str) -> RepositoryResult<SqlStatement> {
-    let parts = filter_parts(raw, SqlDialect::MySql)?;
+    let parts = filter_parts(raw, &MYSQL_REGEX)?;
     let sql = select_sql(&parts);
     mysql_pagination(sql, parts)
 }
