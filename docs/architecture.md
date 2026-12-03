@@ -159,6 +159,10 @@ A shared placeholder formatter writes numbered PostgreSQL positions or anonymous
 Membership translation checks the entire inclusive position range before rendering a single clause and extending
 the bind vector. Null comparisons and existence predicates consume no positions.
 
+In the 0.2.3 release benchmark, building a PostgreSQL clause for 100 integers went from 110 allocations
+and 106 reallocations to five allocations and zero reallocations. These counts cover translation of an existing
+plan with a reusable adapter. [Benchmark results](testing-guide.md#performance-measurements)
+
 ```mermaid
 sequenceDiagram
   participant P as Parser

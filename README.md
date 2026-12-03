@@ -23,26 +23,25 @@ flowchart LR
 
 ## Install
 
-Install **RestQS 0.2** from [crates.io](https://crates.io/crates/restqs).
-It requires Rust 1.85 or newer. The [API documentation](https://docs.rs/restqs/latest/restqs/)
-includes the optional SQL adapter. Version 0.2 introduces breaking changes from 0.1.x; read the
-[0.2 migration guide](docs/migration-0.2.md) before upgrading.
+**RestQS 0.2.3** is a compatible performance update for the 0.2 line. The core parser and optional SQL adapter
+require Rust 1.85 or newer and have no external dependencies. [Published crate](https://crates.io/crates/restqs/0.2.3)
+· [0.2.3 API documentation](https://docs.rs/restqs/0.2.3/restqs/)
 
-The library examples describe the 0.2 API. Developer-tool and fixture instructions describe this checkout;
-see the [changelog](CHANGELOG.md) for the changes included in each release.
+Applications upgrading from 0.1.x need to update their catalog and column mappings.
+[Migration guide](docs/migration-0.2.md)
 
 Use the core parser with no runtime dependencies:
 
 ```toml
 [dependencies]
-restqs = "0.2"
+restqs = "0.2.3"
 ```
 
 Turn on the SQLx-oriented adapter contract with the `sqlx` feature:
 
 ```toml
 [dependencies]
-restqs = { version = "0.2", features = ["sqlx"] }
+restqs = { version = "0.2.3", features = ["sqlx"] }
 ```
 
 The `sqlx` feature exposes fragment generation for SQLx-style repositories.
@@ -52,6 +51,12 @@ connection, run a query, or own transaction logic.
 Repositories must append parsed pagination and bind its values before execution.
 The [pagination examples](docs/integrations.md#pagination-contract) cover PostgreSQL
 placeholder numbering, SQLite offset-only requests, and checked integer conversion.
+
+## Performance in 0.2.3
+
+Across five in-memory workloads, median time to parse a request and build PostgreSQL fragments fell **26–47%**.
+For a 100-item membership filter, SQL fragment generation alone fell from **4.43 µs to 1.40 µs**. The measurements
+exclude database execution and network I/O. [Workloads, timings and reproduction command](docs/testing-guide.md#performance-measurements)
 
 ## Quick Start
 
@@ -246,21 +251,20 @@ code adds those crates in its own manifest. The integration guide links the
 compiled PostgreSQL, MySQL, and SQLite repository examples and their execution
 tests. All request values remain separate binds in dynamic SQL.
 
-For the PostgreSQL example (SQLx 0.9.0, Rust 1.94 or newer):
+The PostgreSQL example uses SQLx 0.9.1 and requires Rust 1.94 or newer.
 
 ```toml
 [dependencies]
-restqs = { version = "0.2", features = ["sqlx"] }
-sqlx = { version = "0.9.0", default-features = false, features = ["postgres", "runtime-tokio"] }
+restqs = { version = "0.2.3", features = ["sqlx"] }
+sqlx = { version = "0.9.1", default-features = false, features = ["postgres", "runtime-tokio"] }
 ```
 
-For the SQLite example (Rust 1.94 or newer), temporarily use the pinned upstream SQLx revision below.
-The released 0.9.0 dependency range cannot select patched SQLite; see
-[dependency maintenance](docs/dependencies.md) for the advisory, tested versions, and when to remove this pin.
+To reproduce the SQLite example tested for 0.2.3, use Rust 1.94 or newer and the SQLx revision below.
+The fixture locks `libsqlite3-sys` 0.39.1 with bundled SQLite 3.54.1. [Dependency details](docs/dependencies.md#current-direct-dependencies)
 
 ```toml
 [dependencies]
-restqs = { version = "0.2", features = ["sqlx"] }
+restqs = { version = "0.2.3", features = ["sqlx"] }
 sqlx = { git = "https://github.com/transact-rs/sqlx", rev = "10462fa4414c6c7f1ed1d39bb31678e3b726878c", default-features = false, features = ["sqlite", "runtime-tokio"] }
 ```
 

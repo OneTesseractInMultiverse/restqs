@@ -1,6 +1,8 @@
 # API Guide
 
-This guide describes the 0.2 API. See the [migration guide](migration-0.2.md) for changes from 0.1.x.
+RestQS 0.2.3 preserves the 0.2 API and query syntax. The parser borrows unescaped query components while
+decoding and returns an owned plan that can outlive the input. [Published API](https://docs.rs/restqs/0.2.3/restqs/)
+· [Migration from 0.1.x](migration-0.2.md)
 
 RestQS starts with one explicit catalog and ends with one typed plan. The catalog names the public fields accepted by an
 endpoint. The plan describes filters, sort terms, projection fields, and pagination values.

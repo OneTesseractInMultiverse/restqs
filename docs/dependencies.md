@@ -38,10 +38,12 @@ concerns memory disclosure when opening a crafted database/WAL file pair. This r
 fixtures, and the published RestQS library does not include SQLite. Applications own their database dependencies
 and should audit their own lockfiles; upgrading RestQS alone does not upgrade their SQLite engine.
 
-Remove the Git pin once a published SQLx release accepts patched `libsqlite3-sys` (at least 0.39.0; this checkout uses
-0.39.1). Update the SQLite fixture and documented installation snippets together, retain a patched locked version,
-and rerun the RustSec audit, driver MSRV check, and complete execution suite. Never suppress the advisory to return
-to the older registry release. Fixture examples use SQLx 0.9's `AssertSqlSafe` only for repository-built statements;
+The published SQLx SQLite driver 0.9.1 accepts `libsqlite3-sys >=0.30.1, <0.41.0`, including the fixture's patched
+0.39.1. Switching the fixture from its tested Git revision to this registry release requires checking the resolved
+lockfile, Rust 1.94 build, RustSec audit and SQLite execution suite, then updating the example manifests together.
+[SQLx SQLite 0.9.1 dependency metadata](https://crates.io/api/v1/crates/sqlx-sqlite/0.9.1/dependencies)
+
+Fixture examples use SQLx 0.9's `AssertSqlSafe` only for repository-built statements;
 request values stay separate binds.
 
 ## Tools and CI
@@ -92,8 +94,6 @@ major version into a dependency that requires an older incompatible API. Current
 - Proptest remains at 1.11.0 for the property fixture's Rust 1.85 coverage. Version 1.12.0 requires Rust 1.88.
 - Some driver/property transitive dependencies still require Syn 2. The direct checker uses Syn 3; replacing a nested
   `^2` requirement with 3 is an upstream migration, not a lockfile refresh.
-- The released PostgreSQL/MySQL driver's SHA-2 stack uses crypto-common 0.1.7, which requires **exactly**
-  generic-array 0.14.7. Updating generic-array to 0.14.9 is rejected by Cargo. Prefer the newer compatible crypto-common and preserve its exact constraint.
 - The property fixture keeps wasip2 1.0.1+wasi-0.2.4 under its Rust 1.85 resolution policy. The newer
   1.0.4+wasi-0.2.12 requires Rust 1.87 and is not compatible with that fixture's declared minimum.
 
