@@ -1,6 +1,6 @@
 # Integration Guide
 
-These examples target the RestQS 0.2 API. See [Migrating to 0.2](migration-0.2.md) when upgrading from 0.1.x.
+These examples use the REST query parser and SQL adapter shipped in RestQS 0.2.3. [Migration from 0.1.x](migration-0.2.md)
 Registry dependency snippets apply after publication; release-candidate users can substitute a local path dependency.
 
 RestQS keeps framework and database code outside the core parser. A REST handler extracts the raw query string, selects
@@ -27,7 +27,7 @@ Turn on the `sqlx` feature to use the built-in SQL fragment adapter:
 
 ```toml
 [dependencies]
-restqs = { version = "0.2", features = ["sqlx"] }
+restqs = { version = "0.2.3", features = ["sqlx"] }
 ```
 
 The adapter accepts a parsed plan and returns SQLx-ready parts:
@@ -221,7 +221,7 @@ SQLx 0.9 requires Rust 1.94 or newer; RestQS itself retains Rust 1.85 support. A
 
 ```toml
 [dependencies]
-restqs = { version = "0.2", features = ["sqlx"] }
+restqs = { version = "0.2.3", features = ["sqlx"] }
 sqlx = { version = "0.9.1", default-features = false, features = ["postgres", "runtime-tokio"] }
 ```
 
@@ -248,14 +248,13 @@ role-specific field access should select the matching trusted configuration for 
 
 ### SQLite
 
-An application that uses SQLite owns its database dependency. The temporary upstream pin below permits
-`libsqlite3-sys` 0.39.1 with patched SQLite 3.54.1; the published SQLx 0.9.0 range excludes it.
-See [dependency maintenance](dependencies.md) for RUSTSEC-2026-0459, the affected file-opening scenario, and
-when to return to a registry release. Audit the application's own lockfile after updating:
+Applications select their own SQLite driver. The manifest below reproduces the fixture tested for RestQS 0.2.3.
+Its lockfile selects `libsqlite3-sys` 0.39.1 with bundled SQLite 3.54.1. Check the resolved SQLite version in
+the application's lockfile after updates. [Dependency maintenance](dependencies.md#current-direct-dependencies)
 
 ```toml
 [dependencies]
-restqs = { version = "0.2", features = ["sqlx"] }
+restqs = { version = "0.2.3", features = ["sqlx"] }
 sqlx = { git = "https://github.com/transact-rs/sqlx", rev = "10462fa4414c6c7f1ed1d39bb31678e3b726878c", default-features = false, features = ["sqlite", "runtime-tokio"] }
 ```
 
@@ -273,8 +272,8 @@ repeatable pagination should include a unique tie-breaker such as `sort=age,id`.
 
 The [SQLite repository source](https://github.com/OneTesseractInMultiverse/restqs/blob/main/integration-tests/sqlite/src/lib.rs)
 contains the complete parse, assembly, bind, execute, and decode flow. It uses the same shared users, budget, and
-pagination modules as the PostgreSQL example, with SQLite-specific scalar binding. SQLx 0.9.0 requires Rust 1.94;
-the library itself still supports Rust 1.85. Dynamic SQL uses `AssertSqlSafe` only after trusted repository assembly.
+pagination modules as the PostgreSQL example, with SQLite-specific scalar binding. The fixture requires Rust 1.94.
+RestQS supports Rust 1.85. Dynamic SQL uses `AssertSqlSafe` only after trusted repository assembly.
 
 The [isolated SQLite fixture](https://github.com/OneTesseractInMultiverse/restqs/tree/main/integration-tests/sqlite)
 compiles this binding and row-decoding flow and includes the same users and pagination modules by path. Run

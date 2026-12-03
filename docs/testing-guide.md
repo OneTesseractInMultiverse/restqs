@@ -211,7 +211,24 @@ and the public parser and PostgreSQL fragment API. It warms each case and prints
 per operation. The stages measure parsing, building from an existing plan, and parsing plus building.
 Results are consumed and dropped inside the timed loop. Input, trusted catalogs and adapters are prepared once.
 
-The five cases cover scalar equality, a mixed query with sort and projection, its form-encoded counterpart,
-100 integer membership values and 64 distinct filters. Compare batch medians from the same idle machine,
-Rust toolchain, harness and profile. Database execution and application I/O are outside these measurements.
-CI runs `make check-benchmark` on stable Rust and the minimum supported toolchain.
+### 0.2.3 release measurements
+
+The release comparison used the same harness, Apple M5 and Rust 1.100.0 for both revisions. Each entry is
+the median of 33 warmed batches across three runs. The table shows time per operation for parsing a raw query
+and building PostgreSQL fragments. Database execution and network I/O are outside the timed loop.
+The baseline used the parser and adapter source shipped in 0.2.2. [Recorded comparison](https://github.com/OneTesseractInMultiverse/restqs/pull/95)
+
+| Workload | Before (µs) | 0.2.3 (µs) | Time reduction |
+| --- | ---: | ---: | ---: |
+| Scalar equality | 0.418 | 0.305 | 27.0% |
+| Two filters, sort, projection and limit | 1.543 | 1.010 | 34.6% |
+| Form-encoded mixed query | 1.585 | 1.063 | 33.0% |
+| 100-item integer membership | 6.331 | 3.353 | 47.0% |
+| 64 distinct filters | 27.080 | 20.158 | 25.6% |
+
+For the 100-item case, SQL translation fell from 4.433 to 1.401 µs. Parsing alone went from 1.844 to
+1.864 µs, a 1.1% increase. Each stage is timed independently.
+
+For a new comparison, run the same harness on both revisions with the same machine, toolchain and release
+profile. Group CSV samples by workload and stage before taking the median. CI runs `make check-benchmark`
+on stable Rust and Rust 1.85 to format-check and lint the harness.

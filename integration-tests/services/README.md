@@ -33,7 +33,7 @@ case-sensitive and case-insensitive operators; MySQL tests no-flags regex and re
 explicit values and ordering rather than assuming insertion order. SQLite conformance lives in the separate SQLite
 fixture and additionally checks actual default result caps.
 
-SQLx 0.9.0 (MIT OR Apache-2.0) provides PostgreSQL/MySQL drivers; Tokio (MIT) runs async execution. Their versions and all
+SQLx 0.9.1 (MIT OR Apache-2.0) provides PostgreSQL/MySQL drivers; Tokio (MIT) runs async execution. Their versions and all
 transitives are committed in `Cargo.lock` and audited in CI. These maintained upstream dependencies add isolated compile
 time, lockfile/update review, and disposable service startup costs. Dependabot checks the manifest weekly. Neither adds
 dependencies to the published library. Both SQLx fixtures require Rust 1.94 or newer; the core and generated-property fixture retain

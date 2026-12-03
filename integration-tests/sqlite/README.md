@@ -16,8 +16,8 @@ The core crate remains dependency-free. `make verify` also builds the isolated s
 dependencies. This separate manifest and lockfile contain the fixture's
 SQLx upstream revision `10462fa4414c6c7f1ed1d39bb31678e3b726878c` and Tokio 1.54.1 dependencies,
 with bundled SQLite 3.54.1 from `libsqlite3-sys` 0.39.1. The temporary Git pin permits the patched SQLite
-release required by RUSTSEC-2026-0459; published SQLx 0.9.0 restricts that dependency to vulnerable older versions.
-Return to a registry release only when it accepts patched SQLite, then rerun the audit and execution suite.
+release used in the RestQS 0.2.3 conformance suite. The dependency guide tracks the registry driver's compatible range
+and the checks for replacing this pin. [Dependency maintenance](../../docs/dependencies.md#current-direct-dependencies)
 The fixture requires Rust 1.94 or newer and runs on stable CI. Core tests and generated properties still run on
 Rust 1.85; driver dependency requirements do not change the published library's MSRV. The security job audits this
 lockfile, and Dependabot checks the manifest weekly. PostgreSQL/MySQL execution uses the sibling `services` fixture.
