@@ -4,10 +4,16 @@ The published library has **no runtime or development dependencies**, including 
 External drivers and test tools live in separate unpublished crates. Updating them does not raise the library's
 Rust 1.85 minimum or change a previously published crate.
 
-This inventory describes the dependencies used to develop and test RestQS 0.2.3. Each release tag preserves the
-dependency inventory for that version. [Release history](../CHANGELOG.md)
+This inventory describes the development checkout. Each release tag preserves the dependency inventory for that version. [Release history](../CHANGELOG.md)
 
 ## Current Direct Dependencies
+
+The two SQLx fixtures and the locked `cargo-fuzz` and `cargo-semver-checks` tools now use `serde_json` 1.0.157.
+This resolves [RUSTSEC-2026-0649](https://rustsec.org/advisories/RUSTSEC-2026-0649.html),
+[RUSTSEC-2026-0650](https://rustsec.org/advisories/RUSTSEC-2026-0650.html) and
+[RUSTSEC-2026-0659](https://rustsec.org/advisories/RUSTSEC-2026-0659.html). Their lockfiles also replace
+yanked `serde`, `serde_core` and `serde_derive` 1.0.229 with 1.0.230. Run `make fuzz-setup` and
+`make semver-setup` to rebuild previously installed tools with these lockfiles.
 
 On 2026-11-24, RustSec reported [RUSTSEC-2026-0592](https://rustsec.org/advisories/RUSTSEC-2026-0592.html)
 in both SQLx execution fixtures. Their lockfiles now select `url` 2.5.9, which fixes a stack overflow in URL origin
