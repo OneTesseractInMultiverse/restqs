@@ -1,6 +1,11 @@
 //! Conformance contract checks; each test owns one assertion and helpers return setup/results.
 
-use restqs_sqlite_tests::list_sqlite_users;
+#[path = "../../support/rejection.rs"]
+mod rejection;
+
+use rejection::policy_error;
+use restqs::RqsError;
+use restqs_sqlite_tests::{budget::BudgetError, list_sqlite_users};
 use sqlx::{SqlitePool, sqlite::SqlitePoolOptions};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -160,23 +165,45 @@ fn fixed_projection() -> TestResult {
 }
 
 #[test]
-fn rejects_partial_projection() {
-    assert!(users("fields=status").is_err());
+fn rejects_partial_projection() -> TestResult {
+    assert_eq!(
+        policy_error(users("fields=status"))?,
+        Some(RqsError::AdapterUnsupported {
+            feature: "users projection other than id and name"
+        })
+    );
+    Ok(())
 }
 
 #[test]
-fn rejects_ordered_null() {
-    assert!(users("age>null").is_err());
+fn rejects_ordered_null() -> TestResult {
+    assert_eq!(
+        policy_error(users("age>null"))?,
+        Some(RqsError::AdapterUnsupported {
+            feature: "ordered null comparison"
+        })
+    );
+    Ok(())
 }
 
 #[test]
-fn rejects_excessive_offset() {
-    assert!(users("skip=10001").is_err());
+fn rejects_excessive_offset() -> TestResult {
+    assert_eq!(
+        policy_error(users("skip=10001"))?,
+        Some(BudgetError::OffsetExceeded)
+    );
+    Ok(())
 }
 
 #[test]
-fn rejects_regex_without_execution() {
-    assert!(users("name=/Ada/").is_err());
+fn rejects_regex_without_execution() -> TestResult {
+    assert_eq!(
+        policy_error(users("name=/Ada/"))?,
+        Some(RqsError::RegexDisabled {
+            field: "name".to_owned()
+        })
+    );
+    Ok(())
 }
 
 /// Run the fixed-response repository against enough rows to exercise its default result cap.

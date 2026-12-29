@@ -1,5 +1,7 @@
 //! Pure contract checks shared by generated tests and fuzz targets.
 
+mod adapter_oracle;
+
 use restqs::{
     Field, FieldCatalog, FieldRef, Filter, FilterOp, Parser, ParserConfig, ParserLimits, RqsQuery,
     RqsResult, RqsValue, ValueKind,
@@ -217,17 +219,14 @@ pub fn placeholders_match(parts: &SqlxQueryParts, dialect: SqlDialect, first: us
     }
 }
 
-/// Check all dialects for ordered binds and matching placeholders, accepting explicit
-/// unsupported-feature errors.
+/// Check each dialect against the expected translation or first unsupported feature.
+/// Callers supply a bounded one-based position, as in the adapter fuzz target.
 pub fn adapter_contract(query: &RqsQuery, first: usize) -> bool {
     [SqlDialect::Postgres, SqlDialect::MySql, SqlDialect::Sqlite]
         .into_iter()
-        .all(|dialect| match build(query, dialect, first) {
-            Ok(parts) => {
-                parts.binds == expected_binds(query) && placeholders_match(&parts, dialect, first)
-            }
-            Err(restqs::RqsError::AdapterUnsupported { .. }) => true,
-            Err(_) => false,
+        .all(|dialect| {
+            let result = build(query, dialect, first);
+            adapter_oracle::translation_matches(query, dialect, first, result)
         })
 }
 

@@ -3,9 +3,15 @@ use crate::{RepositoryResult, pagination::SqlStatement};
 use restqs::RqsValue;
 use sqlx::{MySqlPool, Row};
 
-/// Execute the documented fixed-response repository.
+/// Execute the fixed-response repository with regex disabled by default.
 pub async fn list_users(pool: &MySqlPool, raw: &str) -> RepositoryResult<Vec<(i64, String)>> {
     let statement = crate::mysql_statement(raw)?;
+    execute(pool, statement).await
+}
+
+/// Execute the separate endpoint that enables regex on the name field and MySQL adapter.
+pub async fn regex_users(pool: &MySqlPool, raw: &str) -> RepositoryResult<Vec<(i64, String)>> {
+    let statement = crate::mysql_regex_statement(raw)?;
     execute(pool, statement).await
 }
 

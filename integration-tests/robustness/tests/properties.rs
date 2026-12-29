@@ -59,6 +59,23 @@ fn mixed() -> impl Strategy<Value = String> {
         .prop_map(|(text, values, age)| mixed_query(&text, &values, age))
 }
 
+/// Combine valid filters whose SQL support depends on operand shape, dialect and request order.
+fn dialect_cases() -> impl Strategy<Value = String> {
+    (
+        prop::sample::select(vec!["", "i", "s", "im", "x"]),
+        prop::sample::select(vec!["=", "!=", "<", "<=", ">", ">="]),
+        prop::sample::select(vec!["id=in(2,1)", "id=in()", "id!=list()", "id"]),
+        any::<bool>(),
+    )
+        .prop_map(|(flags, op, id, regex_first)| {
+            if regex_first {
+                format!("name=/Ada/{flags}&age{op}null&{id}")
+            } else {
+                format!("{id}&age{op}null&name=/Ada/{flags}")
+            }
+        })
+}
+
 #[test]
 fn arbitrary_unicode_and_limits_do_not_panic() {
     let result = check((text(), any::<[u8; 5]>()), |(raw, seed)| {
@@ -232,6 +249,14 @@ fn list_item_boundary_accepts_membership_lists() {
             },
         )
         .is_ok()
+    });
+    assert!(result.is_ok(), "{result:?}");
+}
+
+#[test]
+fn dialects_translate_or_report_the_first_unsupported_filter() {
+    let result = check((dialect_cases(), 1usize..257), |(raw, first)| {
+        parse(&raw, generous_limits()).is_ok_and(|query| adapter_contract(&query, first))
     });
     assert!(result.is_ok(), "{result:?}");
 }
