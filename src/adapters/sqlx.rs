@@ -450,10 +450,11 @@ fn projection_columns(
     columns: &SqlxColumnMap,
     fields: &[FieldRef],
 ) -> RqsResult<Vec<String>> {
-    fields
-        .iter()
-        .map(|field| quoted_field(dialect, columns, field))
-        .collect()
+    let mut projection = Vec::with_capacity(fields.len());
+    for field in fields {
+        projection.push(quoted_field(dialect, columns, field)?);
+    }
+    Ok(projection)
 }
 
 /// Resolve trusted column metadata before quoting; never derive SQL identifiers from request
@@ -469,7 +470,8 @@ fn quoted_field(
 
 /// Quote each segment of a previously validated dotted column identifier independently.
 fn quote_column(dialect: SqlDialect, column: &str) -> String {
-    let mut sql = String::with_capacity(column.len() + 2 * column.split('.').count());
+    let segments = 1 + column.bytes().filter(|&byte| byte == b'.').count();
+    let mut sql = String::with_capacity(column.len() + 2 * segments);
     append_quoted_column(&mut sql, dialect, column);
     sql
 }

@@ -277,13 +277,16 @@ fn parse_terms<T>(
     if value.is_empty() {
         return Ok(Vec::new());
     }
-    if let Some(max_terms) = maximum {
-        bounded_item_count(value, max_terms).ok_or(RqsError::TooManyTerms {
-            parameter,
-            max_terms,
-        })?;
+    let max_terms = maximum.unwrap_or(usize::MAX);
+    let count = bounded_item_count(value, max_terms).ok_or(RqsError::TooManyTerms {
+        parameter,
+        max_terms,
+    })?;
+    let mut terms = Vec::with_capacity(count);
+    for term in value.split(',') {
+        terms.push(resolve(term)?);
     }
-    value.split(',').map(resolve).collect()
+    Ok(terms)
 }
 
 /// Syntax identified before catalog authorization and value parsing.
