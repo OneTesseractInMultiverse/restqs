@@ -91,25 +91,25 @@ MSRV. Keep installation examples clear about that distinction.
 
 ## Public API Comparison Baseline
 
-The 0.2.4 release uses published **0.2.3** as its comparison baseline. For subsequent releases consult
+Use published **0.2.4** as the comparison baseline for the next compatible update. For later releases consult
 [the current repository policy](https://github.com/OneTesseractInMultiverse/restqs/blob/main/docs/compatibility.md#public-api-comparison-baseline).
 
-- Tag: [`v0.2.3`](https://github.com/OneTesseractInMultiverse/restqs/releases/tag/v0.2.3).
-- Peeled commit: `95f77e4e42812b4e81ee211ffe479903006d19b2` (the annotated tag object has a different ID).
-- Published to [crates.io](https://crates.io/crates/restqs/0.2.3) on 2026-12-02 (America/Costa_Rica) through the
-  [CI publication workflow](https://github.com/OneTesseractInMultiverse/restqs/actions/runs/46948300869).
-- Manifest: version `0.2.3`, edition `2024`, Rust `1.85`, empty default features, optional `sqlx`, no dependencies.
-- Released API: [restqs 0.2.3 rustdoc](https://docs.rs/restqs/0.2.3/restqs/), including the
-  [SQL adapter](https://docs.rs/restqs/0.2.3/restqs/adapters/sqlx/).
+- Tag: [`v0.2.4`](https://github.com/OneTesseractInMultiverse/restqs/releases/tag/v0.2.4).
+- Peeled commit: `6661cd8fb976141a3e4959ec4976fd4a7e7ea556` (the annotated tag object has a different ID).
+- Published to [crates.io](https://crates.io/crates/restqs/0.2.4) on 2026-12-29 (America/Costa_Rica) through the
+  [CI publication workflow](https://github.com/OneTesseractInMultiverse/restqs/actions/runs/52608330837).
+- Manifest: version `0.2.4`, edition `2024`, Rust `1.85`, empty default features, optional `sqlx`, no dependencies.
+- Released API: [restqs 0.2.4 rustdoc](https://docs.rs/restqs/0.2.4/restqs/), including the
+  [SQL adapter](https://docs.rs/restqs/0.2.4/restqs/adapters/sqlx/).
 
 From a full Git checkout, install the pinned comparison tool and run both feature surfaces:
 
 ```sh
 make semver-setup
-git fetch origin tag v0.2.3
-git rev-parse 'v0.2.3^{commit}'
-cargo +1.98.1 semver-checks --baseline-rev 95f77e4e42812b4e81ee211ffe479903006d19b2 --only-explicit-features --release-type patch
-cargo +1.98.1 semver-checks --baseline-rev 95f77e4e42812b4e81ee211ffe479903006d19b2 --all-features --release-type patch
+git fetch origin tag v0.2.4
+git rev-parse 'v0.2.4^{commit}'
+cargo +1.98.1 semver-checks --baseline-rev 6661cd8fb976141a3e4959ec4976fd4a7e7ea556 --only-explicit-features --release-type patch
+cargo +1.98.1 semver-checks --baseline-rev 6661cd8fb976141a3e4959ec4976fd4a7e7ea556 --all-features --release-type patch
 ```
 
 The setup target verifies the 0.51.0 crate checksum, applies the reviewed Git backend update and installs from
@@ -130,6 +130,14 @@ requires a newer toolchain than the library; use the command above. Automated AP
 error-code meaning, MSRV, or database semantics. Review the source diff, changelog, focused tests, and migration guide as
 part of the [release checklist](release-checklist.md). Record the baseline, command results, accepted changes, and migration
 links in the release-preparation PR.
+
+## Historical 0.2.3 to 0.2.4 Comparison
+
+RestQS 0.2.4 passed all 229 API checks for each of the core and all-feature configurations against
+[`v0.2.3`](https://github.com/OneTesseractInMultiverse/restqs/releases/tag/v0.2.3), commit
+`95f77e4e42812b4e81ee211ffe479903006d19b2`. Field permissions and count limits are opt-in.
+The borrowed predicate view leaves existing accessors and owned plans intact. No migration is required
+for applications using 0.2.x. See [the release review](https://github.com/OneTesseractInMultiverse/restqs/pull/108).
 
 ## Historical 0.2.2 to 0.2.3 Comparison
 

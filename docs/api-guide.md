@@ -3,7 +3,7 @@
 RestQS 0.2.4 preserves the 0.2 query syntax and defaults. It adds [endpoint policies](#endpoint-policies)
 for field permissions and control sizes, plus [borrowed predicates](#borrowed-predicates) for inspecting a plan.
 The parser returns an owned plan that can outlive both the input and the catalog.
-[API reference](https://docs.rs/restqs/) · [Migration from 0.1.x](migration-0.2.md)
+[0.2.4 API reference](https://docs.rs/restqs/0.2.4/restqs/) · [Migration from 0.1.x](migration-0.2.md)
 
 RestQS starts with one explicit catalog and ends with one typed plan. The catalog names the public fields accepted by an
 endpoint. The plan describes filters, sort terms, projection fields, and pagination values.

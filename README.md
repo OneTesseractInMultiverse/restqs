@@ -25,7 +25,8 @@ flowchart LR
 
 **RestQS 0.2.4** adds optional endpoint policies and a borrowed view of typed predicates while preserving
 existing 0.2 query syntax and defaults. The core parser and optional SQL adapter require Rust 1.85 or newer
-and have no external dependencies. [Crate versions](https://crates.io/crates/restqs) · [API documentation](https://docs.rs/restqs/)
+and have no external dependencies.
+[0.2.4 on crates.io](https://crates.io/crates/restqs/0.2.4) · [API documentation](https://docs.rs/restqs/0.2.4/restqs/)
 
 Applications upgrading from 0.1.x need to update their catalog and column mappings.
 [Migration guide](docs/migration-0.2.md)

@@ -11,21 +11,24 @@ and its Python tests stay in `.github/` and are excluded from the crate.
 
 For the newest release, check the [live publication record](https://github.com/OneTesseractInMultiverse/restqs/blob/main/docs/publishing.md#publication-records).
 
-**RestQS 0.2.3 was published on 2026-12-02** (America/Costa_Rica). Its Rust 1.85 minimum, empty default
+**RestQS 0.2.4 was published on 2026-12-29** (America/Costa_Rica). Its Rust 1.85 minimum, empty default
 features, optional `sqlx` adapter, and dependency-free manifest remain the supported library contract.
 
 | Record | Published value |
 | --- | --- |
-| Registry | [restqs 0.2.3 on crates.io](https://crates.io/crates/restqs/0.2.3) |
-| Release tag | [`v0.2.3`](https://github.com/OneTesseractInMultiverse/restqs/releases/tag/v0.2.3) |
-| Peeled commit | `95f77e4e42812b4e81ee211ffe479903006d19b2` |
-| Successful publication | [Publish run 46948300869](https://github.com/OneTesseractInMultiverse/restqs/actions/runs/46948300869) |
-| Released documentation | [API](https://docs.rs/restqs/0.2.3/restqs/) and [SQL adapter](https://docs.rs/restqs/0.2.3/restqs/adapters/sqlx/) |
+| Registry | [restqs 0.2.4 on crates.io](https://crates.io/crates/restqs/0.2.4) |
+| Release tag | [`v0.2.4`](https://github.com/OneTesseractInMultiverse/restqs/releases/tag/v0.2.4) |
+| Peeled commit | `6661cd8fb976141a3e4959ec4976fd4a7e7ea556` |
+| Successful publication | [Publish run 52608330837](https://github.com/OneTesseractInMultiverse/restqs/actions/runs/52608330837) |
+| Released documentation | [API](https://docs.rs/restqs/0.2.4/restqs/) and [SQL adapter](https://docs.rs/restqs/0.2.4/restqs/adapters/sqlx/) |
 
-Use the [published 0.2.3 API baseline](compatibility.md#public-api-comparison-baseline) for the next compatible release.
-The verified registry archive has SHA-256 `0e07dfadc6e0adb069be7a1a48d103544d356174778e016bb982ec935e569e94`. Its embedded source commit matches the release tag.
+Use the [published 0.2.4 API baseline](compatibility.md#public-api-comparison-baseline) for the next compatible release.
+The verified registry archive has SHA-256 `c53708527c1cb800760264f0cb13eab1ce4c196ba73e14b58f0a3744e671fadc`. Its embedded source commit matches the release tag.
 
-Previous publications remain unchanged:
+### Previous publications
+
+- [0.2.3](https://github.com/OneTesseractInMultiverse/restqs/releases/tag/v0.2.3), published on 2026-12-02 from
+  `95f77e4e42812b4e81ee211ffe479903006d19b2` through [Publish run 46948300869](https://github.com/OneTesseractInMultiverse/restqs/actions/runs/46948300869).
 
 - [0.2.2](https://github.com/OneTesseractInMultiverse/restqs/releases/tag/v0.2.2), published on 2026-11-10 from
   `401a8862a482244bb80e41192fea80a60f1e9ff1` through [Publish run 42933852175](https://github.com/OneTesseractInMultiverse/restqs/actions/runs/42933852175).
@@ -156,7 +159,6 @@ The examples below use 0.2.5. Select an available version and use it consistentl
 
    Keep `release-notes.md` outside the package, or remove it after use. A draft does not publish to crates.io.
    Review the draft and publish it when ready:
-
 
    ```sh
    gh release edit v0.2.5 --draft=false
