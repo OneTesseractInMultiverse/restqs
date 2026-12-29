@@ -1,7 +1,7 @@
 # Integration Guide
 
-These examples use the REST query parser and SQL adapter shipped in RestQS 0.2.3. [Migration from 0.1.x](migration-0.2.md)
-Registry dependency snippets apply after publication; release-candidate users can substitute a local path dependency.
+The dependency examples use the published RestQS 0.2.3 parser and SQL adapter. Repository helpers and driver
+fixtures follow the current checkout. [Migration from 0.1.x](migration-0.2.md)
 
 RestQS keeps framework and database code outside the core parser. A REST handler extracts the raw query string, selects
 a field catalog, and parses RQS. A repository receives the `RqsQuery` plan and translates it for the database layer.
@@ -110,6 +110,10 @@ projection and no row decoder; applications using it must decode the selected co
 below have their own projection contract.
 
 ### Pagination Contract
+
+Pass the base SQL `String` and `SqlxQueryParts` by value to `append_postgres_pagination(sql, parts)` or
+`append_sqlite_pagination(sql, parts)`. After checking both pagination values, the helpers extend the owned SQL
+and bind vector in place, preserving each filter's text allocation.
 
 The shared module appends pagination after the repository's filters and ordering. The base SQL must contain exactly
 the base placeholders described by `parts.binds` (including any caller-owned values), and no pagination or trailing semicolon. PostgreSQL numbering starts
@@ -287,7 +291,10 @@ The SQLite fixture covers scalar and null filters, list membership/exclusion, pr
 actual default caps. The [service fixture](https://github.com/OneTesseractInMultiverse/restqs/tree/main/integration-tests/services)
 compiles PostgreSQL and MySQL binding/decoding and executes equivalent contracts plus supported regex against PostgreSQL
 18.7 and MySQL 26.10.0. MySQL's bounded policy always supplies a limit, so offset-only input uses `LIMIT ? OFFSET ?`.
-Regex is enabled only in the separate fixture catalog. These test repositories use a fixed `id,name` response.
+Both services expose `list_users` with regex disabled and a separate `regex_users` entry point that opts in
+for `name` at the catalog and adapter boundaries. PostgreSQL supports an empty suffix or `i`, and MySQL accepts
+only an empty suffix. The [rejection checks](testing-guide.md#database-rejection-checks) verify these policies.
+Both paths use a fixed `id,name` response.
 
 Run `make verify-sqlite` without services, or configure the two test URLs documented in the fixture README and run
 `make verify-services`. Stable CI supplies isolated services and executes the suite as part of the required Rust check.
@@ -319,6 +326,10 @@ fn parse_users_query(raw_query: &str) -> restqs::RqsResult<RqsQuery> {
 
     parse(raw_query, &catalog)
 }
+
+let plan = parse_users_query("status=active&age>=18")?;
+assert_eq!(plan.filters().len(), 2);
+# Ok::<(), restqs::RqsError>(())
 ```
 
 Keep authentication, HTTP status mapping, request deadlines, and response serialization in application code.
@@ -327,6 +338,11 @@ Keep authentication, HTTP status mapping, request deadlines, and response serial
 
 A custom adapter reads `RqsQuery` and returns a repository-specific type. The adapter has one job: translate a valid
 plan into query builder data. It does not parse request text and does not decide authorization.
+
+For adapters that inspect both an operator and its operand, the current checkout adds `Filter::predicate()`.
+The [in-memory adapter](../examples/support/in_memory.rs) matches `PredicateRef::Gte(RqsValue::Integer(age))`
+on the logical field `age`, borrowing the operand from the plan. The following example uses `Filter::op()` to
+count range filters without reading their values.
 
 ```rust
 use restqs::{FilterOp, RqsQuery};

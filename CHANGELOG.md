@@ -7,6 +7,29 @@ line and migration notes for new incompatible lines, with a narrow documented se
 
 ## Unreleased
 
+### Added
+
+- Use `Field::allow_only` with `FieldUse` to restrict filtering, sorting and projection independently.
+  Denied uses return `unknown_field`. Existing catalogs retain all three uses.
+- Set inclusive sort and projection counts with `ParserConfig::with_max_sort_terms` and
+  `with_max_projection_fields`. Both default to no additional count limit. Exceeding a configured count
+  returns `too_many_terms`.
+- Match `Filter::predicate()` through `PredicateRef` to inspect typed operands without copying them.
+  Existing accessors and owned query plans remain available.
+
+### Performance
+
+- Count membership items before allocating, compare boolean aliases without temporary strings and
+  borrow duplicate keys during parsing. Reuse clause and pagination buffers and render ordering directly.
+- Extend the benchmark to cover sorting, projection, boolean and text lists, and oversized input.
+
+### Verification and maintenance
+
+- Database rejection tests check precise policy errors and propagate setup failures. The dialect checks
+  require successful translation for supported plans and the first expected refusal for unsupported ones.
+- Update the database fixtures and maintenance tools to `serde_json` 1.0.157 and Serde 1.0.230.
+  The library dependency graph is unchanged. [Advisories and tool updates](docs/dependencies.md)
+
 ## 0.2.3 - 2026-12-02
 
 Published on [crates.io](https://crates.io/crates/restqs/0.2.3) from tag

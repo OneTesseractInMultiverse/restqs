@@ -66,7 +66,7 @@ The exact lowercase names `sort`, `fields`, `limit`, and `skip` are reserved for
 query controls; registering one returns `reserved_field_name`. Use a public alias
 such as `row_limit`; see [the 0.2 migration guide](docs/migration-0.2.md#reserved-query-control-names).
 Register each public name once. Repeating a name, even with the same definition,
-returns `duplicate_field`; configure its type and regex permission before insertion.
+returns `duplicate_field`. Configure its type and permissions before insertion.
 See [catalog migration](docs/migration-0.2.md#duplicate-catalog-registrations).
 
 ```rust
@@ -94,6 +94,33 @@ let value = query.filters()[0].value();
 assert_eq!(value, Some(&RqsValue::Text("active".to_owned())));
 # Ok::<(), restqs::RqsError>(())
 ```
+
+## Endpoint policies on the development branch
+
+The current checkout adds optional field permissions, sort and projection limits, and a borrowed
+predicate view. These additions are **unreleased**. Existing catalogs and parser defaults still work.
+
+For example, this endpoint accepts a status filter but only returns names. It also permits ordering by name.
+
+```rust
+use restqs::{Field, FieldCatalog, FieldUse, Parser, ParserConfig, ValueKind};
+
+let catalog = FieldCatalog::new()
+    .allow(Field::new("status", ValueKind::Text)?.allow_only(&[FieldUse::Filter]))?
+    .allow(Field::new("name", ValueKind::Text)?.allow_only(&[FieldUse::Sort, FieldUse::Project]))?;
+let config = ParserConfig::default()
+    .with_max_sort_terms(1)
+    .with_max_projection_fields(1);
+let parser = Parser::with_config(&catalog, config);
+let plan = parser.parse("status=active&sort=name&fields=name")?;
+assert_eq!(plan.projection().fields()[0].public_name(), "name");
+# Ok::<(), restqs::RqsError>(())
+```
+
+The same parser rejects `fields=status` with `unknown_field`. The repository still controls the default
+response and row access. Adapters can match `Filter::predicate()` to inspect an operation and its typed
+operand together, including list slices and regex literals. See [endpoint policies](docs/api-guide.md#endpoint-policies)
+and [borrowed predicates](docs/api-guide.md#borrowed-predicates).
 
 ## Syntax Overview
 

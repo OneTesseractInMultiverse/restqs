@@ -3,7 +3,9 @@
 This unpublished fixture executes the repository documented in `docs/integrations.md` through SQLx against a fresh
 in-memory database per test. Its SQL builder is the same `examples/support/users.rs` module compiled by the unit suite.
 It checks actual row order, multiple sort terms, filtering, fixed projection, pagination, and queries without sorting.
-Each test has one assertion. The pool closes after each result, including query errors; no files or services are used.
+Each test has one assertion. [Rejection tests](../../docs/testing-guide.md#database-rejection-checks) check the
+specific projection, ordered null, offset or regex error. Setup and driver failures propagate to the test runner.
+The pool closes after each result, including query errors. No files or services are used.
 
 From the repository root:
 

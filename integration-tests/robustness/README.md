@@ -20,6 +20,12 @@ bounds, complete bind contents, placeholder correspondence, and SQL structure re
 Each test contains one assertion. The framework captures panics and shrinks failing cases; helper predicates contain no
 assertions and do not execute databases.
 
+The [dialect check](src/adapter_oracle.rs) is shared by the adapter fuzz target and a property that varies
+filter order, regex flags, null comparisons, list membership and the first bind position. It requires successful
+translation for supported plans. Empty lists, ordered nulls and unsupported regex combinations must report the
+exact first unsupported feature. Tests inject faulty translations to check both outcomes, including an
+unexpected refusal of `age=42`.
+
 Proptest saves failing seeds to `regressions/seeds.txt`. Preserve them when fixing a failure and add the minimized raw
 query plus a focused expected-result test to `corpus/` and `tests/regressions.rs`. The initial corpus replays previously
 fixed operator-in-value, malformed encoding, ordered-list, non-finite float, regex-flag, duplicate-control, and control

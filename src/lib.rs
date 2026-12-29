@@ -11,6 +11,8 @@
 //! query controls and rejected with [`RqsError::ReservedFieldName`].
 //! Registering the same public field name twice returns [`RqsError::DuplicateField`],
 //! including identical definitions. Configure each field before registering it.
+//! [`Field::allow_only`] restricts filtering, ordering and selection independently.
+//! Consumers can inspect each [`Filter::predicate`] as a borrowed [`PredicateRef`].
 //!
 //! # Basic Parsing
 //!
@@ -40,6 +42,8 @@
 //! and complete lists. Existence filters have no value to limit.
 //! Each supported query control may appear only once, including empty values.
 //! Repeated controls return [`RqsError::DuplicateControl`] after URL decoding.
+//! To count terms independently of their byte size, set [`ParserConfig::with_max_sort_terms`]
+//! and [`ParserConfig::with_max_projection_fields`]. These optional limits default to off.
 //!
 //! # Adapter Boundary
 //!

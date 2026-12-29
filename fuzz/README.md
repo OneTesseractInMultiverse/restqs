@@ -1,7 +1,8 @@
 # Bounded fuzzing
 
-Three targets exercise percent decoding, parsing under varied limits, and successful SQL adapter translation. The
-adapter target also checks that arbitrary value text cannot change SQL structure. They share predicates with the
+Three targets exercise percent decoding, parsing under varied limits, and SQL adapter translation. The adapter
+target requires the exact first dialect rejection for unsupported plans and checks bind order and placeholders
+for supported plans. It also checks that arbitrary value text cannot change SQL structure. They share predicates with the
 property fixture and accept at most 4096 input bytes, converting arbitrary bytes to valid UTF-8 with replacement. This
 still permits malformed percent-encoded byte sequences. Raw percent text and independently encoded round trips are
 both exercised. Known regression inputs and successful typed queries seed every target; `rqs.dict` supplies syntax.

@@ -90,17 +90,31 @@ identifiers, which become `[redacted]`. Counting messages does not test any of t
 
 ## Repository Example Checks
 
-The logical plan and column-mapping tests verify that SQL configuration cannot authorize fields, and that one plan
-can be consumed with different SQL schemas or by the [in-memory example](../examples/in_memory.rs). Run the latter
-without SQL support using `cargo run --example in_memory --no-default-features`.
+The logical plan and column-mapping tests verify that SQL configuration cannot authorize fields and that one plan
+can be consumed with different SQL schemas. The [in-memory example](../examples/in_memory.rs) uses `PredicateRef`
+to accept a single integer `age>=N` predicate. Run it with `cargo run --example in_memory --no-default-features`.
 
 The [repository pagination tests](../tests/repository_pagination.rs) compile the same helper module used by the SQLx
-integration examples. They verify SQL and complete bind sequences for PostgreSQL and SQLite without database services
-or a SQLx dependency. Run them with `cargo test --all-features --test repository_pagination`; `make test` includes them.
+integration examples. They verify SQL, complete bind sequences, and reuse of owned text and SQL buffers without
+database services or a SQLx dependency. Run `cargo test --all-features --test repository_pagination` or `make test`.
 
 The [user repository tests](../tests/repository_users.rs) compile the documented fixed-response builders. They check
 that accepted projections select both decoder columns and that partial, extra, and unauthorized selections fail before
 execution. Run `cargo test --all-features --test repository_users` or `make test`.
+
+### Database rejection checks
+
+All three database suites compare the exact policy error, including the field or feature when present.
+An unexpected success fails the assertion. Setup, connection, and driver errors propagate to the test runner.
+
+| Request | Expected rejection |
+| --- | --- |
+| `fields=status` | `AdapterUnsupported` for `users projection other than id and name` |
+| `age>null` | `AdapterUnsupported` for `ordered null comparison` |
+| `skip=10001` | `BudgetError::OffsetExceeded` |
+| Regex on `name` at a default endpoint | `RegexDisabled` for `name` |
+| `name=/^A/s` at the PostgreSQL regex endpoint | `AdapterUnsupported` for `postgres regex flags` |
+| `name=/^A/i` at the MySQL regex endpoint | `AdapterUnsupported` for `mysql regex flags` |
 
 ## SQLite Execution Checks
 
@@ -129,6 +143,10 @@ on both database services as well as SQLite. Every fixture has a separate audite
 boundaries, resolved plan metadata, valid operator/value combinations, bind contents, placeholder numbering, and value/SQL
 separation. Default runs use 256 cases per property and seed 5394771 on stable and Rust 1.85. Each test has one assertion.
 For longer local runs use `PROPTEST_CASES=10000 PROPTEST_RNG_SEED=2026 make test-properties`.
+
+The adapter fuzz target and a generated property share an independent check of dialect support. Supported plans
+must translate with the expected binds and placeholders. For unsupported plans the first incompatible filter in
+request order determines the required `AdapterUnsupported` feature.
 
 `make fuzz-setup` installs pinned tooling; `make fuzz-smoke` runs decoding, parsing, and adapter targets with committed
 regression seeds and a syntax dictionary. Each smoke target stops after 10,000 executions or 15 seconds, with 4 KiB
@@ -208,8 +226,11 @@ preserve migration notes, historical changelog entries, and deliberately defensi
 
 Run `make benchmark > timings.csv` from a full checkout. The isolated executable uses the release profile
 and the public parser and PostgreSQL fragment API. It warms each case and prints eleven batches as nanoseconds
-per operation. The stages measure parsing, building from an existing plan, and parsing plus building.
-Results are consumed and dropped inside the timed loop. Input, trusted catalogs and adapters are prepared once.
+per operation. Successful workloads cover scalar equality, plain and encoded mixed requests, 100-item integer,
+boolean and text lists, 64 filters, 64 sort terms and 64 projected fields. Each measures parsing, building from
+an existing plan, and parsing plus building. The parser-only `excess` case contains 2,000 commas within the
+decoded byte limit and must return `TooManyListItems`. Results are consumed and dropped inside the timed loop.
+Input, trusted catalogs and adapters are prepared once.
 
 ### 0.2.3 release measurements
 

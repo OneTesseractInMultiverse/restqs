@@ -14,7 +14,7 @@ pub struct ParserLimits {
     /// Includes cast wrappers, regex delimiters and flags, and complete sort or
     /// projection lists. Existence filters have no value to limit.
     pub max_value_bytes: usize,
-    /// Maximum list item count.
+    /// Maximum membership item count. For `sort` and `fields` counts, see [`crate::ParserConfig`].
     pub max_list_items: usize,
     /// Maximum explicitly requested limit value.
     ///

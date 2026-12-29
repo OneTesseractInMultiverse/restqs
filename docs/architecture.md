@@ -57,19 +57,34 @@ coordinates this check before inserting the field, and every convenience builder
 depends on the exact public name, not its value kind or capabilities. Physical column configuration remains a separate
 adapter concern: distinct public aliases may resolve to the same column.
 
+Each field permits filtering, sorting and projection by default. `Field::allow_only` replaces that set
+before registration. The parser checks the requested `FieldUse` during lookup, before cloning the
+field metadata. An absent field and a denied use share the same error. Regex requires both filtering
+permission and the existing regex opt-in. The repository still chooses the response shape and enforces
+row permissions.
+
 The parser's internal `parameter_policy` module classifies decoded text into an explicit parameter kind, validates
 control value sizes, and computes canonical control keys and duplicate rejection without changing the plan.
 `apply_parameter` coordinates classification, size validation, duplicate validation, and dispatch, then records a
 successfully applied control. Both identity sets are created afresh per parse. Control duplicates are rejected before
 the repeated value is interpreted, including when either value is empty or the names use equivalent URL encoding.
-The internal `filter_policy` module computes duplicate identities from logical field names and normalized operator
-tokens, then checks them against an immutable set of seen identities. `apply_filter` parses and validates before
-explicitly updating that set and appending the filter. Filter validation errors still take precedence over duplicate
-filter rejection. Distinct operators on the same field retain distinct identities, independently of control tracking.
+
+The pure `parse_terms` computation handles empty controls, counts comma-separated terms and resolves their
+fields in order. Optional limits on `ParserConfig` apply after the control byte and duplicate checks and
+before name resolution. The sort and projection coordinators assign a complete collection only on success.
+
+The internal `filter_policy` module pairs a borrowed decoded name with the normalized operator token.
+`apply_filter` validates each filter before inserting the key once and checking the insertion result.
+Only a duplicate diagnostic needs its own copy of the key's name. Distinct operators on the same field
+retain distinct identities.
 
 Raw splitting and decoding complete before field authorization. Plain components borrow their original UTF-8
 slices, while percent escapes and plus signs use an owned decoding buffer. The resulting plan owns every field
 and value it exposes. Limit parsing and cap validation complete before the parser writes pagination to the plan.
+
+Membership parsing stops counting at the first excess delimiter. It checks the count before converting any
+item, then reserves the observed number of typed values. Boolean aliases use ASCII case-insensitive comparison
+without allocating a lowercase copy.
 
 Filter splitting is a pure computation over decoded text. It finds the field boundary, recognizes the longest supported
 operator at that position, and returns borrowed field and value slices. The parser coordinates catalog resolution and
@@ -96,8 +111,9 @@ The regex clause coordinator calls that computation before adding the pattern bi
 
 Each filter owns a predicate enum. Existence predicates carry no operand, regex predicates own their literal,
 and comparisons own the typed value. The comparison constructor rejects ordered lists. The public operator
-accessor reports `In` or `NotIn` for list equality or inequality. Adapters can match the validated predicate
-and borrow its operand directly.
+accessor reports `In` or `NotIn` for list equality or inequality. The SQL adapter and in-memory example both
+match the borrowed `PredicateRef` returned by `Filter::predicate()`. This view exposes normalized operations
+and typed operands while the parser retains control of plan construction.
 
 This rule keeps changes local. A new scalar type belongs in `catalog` and
 `value`. A new RQS operator belongs in `filter` and the parser split logic. A new database integration belongs in
@@ -155,6 +171,8 @@ without changing bind state, or allocates a scalar bind and delegates SQL format
 plan retains its comparison operator and typed null value.
 
 SQL identifier quoting emits every validated segment into one string using the dialect's delimiter.
+Sort terms write directly into the ordering buffer. Projection reserves a slot for every requested field.
+The filter builder reuses the first predicate string for the full clause and appends subsequent predicates in order.
 A shared placeholder formatter writes numbered PostgreSQL positions or anonymous MySQL and SQLite placeholders.
 Membership translation checks the entire inclusive position range before rendering a single clause and extending
 the bind vector. Null comparisons and existence predicates consume no positions.
