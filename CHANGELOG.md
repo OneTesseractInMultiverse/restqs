@@ -9,6 +9,10 @@ line and migration notes for new incompatible lines, with a narrow documented se
 
 ## 0.2.4 - 2026-12-29
 
+Published on [crates.io](https://crates.io/crates/restqs/0.2.4) from tag
+[`v0.2.4`](https://github.com/OneTesseractInMultiverse/restqs/releases/tag/v0.2.4), commit
+`6661cd8fb976141a3e4959ec4976fd4a7e7ea556`, through [the CI publication workflow](https://github.com/OneTesseractInMultiverse/restqs/actions/runs/52608330837).
+
 RestQS 0.2.4 adds endpoint policies and a borrowed predicate view while reducing the cost of query
 construction. Applications using 0.2.x can keep their existing query syntax, catalog definitions and
 parser limits. The library still requires Rust 1.85 and has no external dependencies.
