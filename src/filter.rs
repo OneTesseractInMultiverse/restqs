@@ -108,9 +108,45 @@ pub(crate) enum Comparison {
     Lte,
 }
 
+/// A normalized operation and its operands borrowed from an authorized [`Filter`].
+///
+/// [`Filter::predicate`] returns a view into the owned plan without allocating.
+/// Scalar comparisons can contain [`RqsValue::Null`]. List comparisons always
+/// produce [`Self::In`] or [`Self::NotIn`], including empty lists. A regex
+/// literal preserves the requested flags and remains uncompiled.
+///
+/// Consumers should reject unsupported operations, including future variants.
+/// Constructing a view directly does not authorize an operation or change a plan.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub enum PredicateRef<'a> {
+    /// Require a present field, with no operand.
+    Exists,
+    /// Require an absent field, with no operand.
+    NotExists,
+    /// Compare for equality with a single value.
+    Eq(&'a RqsValue),
+    /// Compare for inequality with a single value.
+    Ne(&'a RqsValue),
+    /// Require a value above the operand.
+    Gt(&'a RqsValue),
+    /// Require a value at or above the operand.
+    Gte(&'a RqsValue),
+    /// Require a value below the operand.
+    Lt(&'a RqsValue),
+    /// Require a value at or below the operand.
+    Lte(&'a RqsValue),
+    /// Require membership in the given slice, preserving request order and duplicates.
+    In(&'a [RqsValue]),
+    /// Exclude values in the given slice, preserving request order and duplicates.
+    NotIn(&'a [RqsValue]),
+    /// Match a pattern using all its requested flags.
+    Regex(&'a RegexLiteral),
+}
+
 /// Each predicate owns precisely the operands needed for its kind.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) enum Predicate {
+enum Predicate {
     /// Require a present field.
     Exists,
     /// Require an absent field.
@@ -123,9 +159,10 @@ pub(crate) enum Predicate {
 
 /// One authorized predicate in an RQS plan.
 ///
-/// Scalar and membership predicates have a [`Self::value`]; existence predicates
-/// have no operand. Regex predicates have only a [`Self::regex_literal`]. Parser
-/// construction enforces these shapes before an adapter receives the node.
+/// [`Self::predicate`] exposes the operation and its typed operand together.
+/// Scalar and membership predicates have a [`Self::value`]. Regex predicates
+/// have a [`Self::regex_literal`]. Existence predicates have no operand.
+/// Parser construction enforces these shapes before an adapter receives the node.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Filter {
     /// Owned logical field metadata resolved from the catalog.
@@ -164,10 +201,37 @@ impl Filter {
         }
     }
 
-    /// Borrow the validated predicate for exhaustive SQL translation.
-    #[cfg(feature = "sqlx")]
-    pub(crate) fn predicate(&self) -> &Predicate {
-        &self.predicate
+    /// Borrow the normalized operator and its typed operands together.
+    ///
+    /// The view borrows this filter, so a consumer can inspect the plan after
+    /// the query string and catalog have gone out of scope.
+    ///
+    /// ```
+    /// use restqs::{FieldCatalog, PredicateRef, RqsValue, parse};
+    ///
+    /// let plan = parse("age>=18", &FieldCatalog::new().allow_integer("age")?)?;
+    /// let minimum = match plan.filters()[0].predicate() {
+    ///     PredicateRef::Gte(RqsValue::Integer(value)) => Some(*value),
+    ///     _ => None,
+    /// };
+    /// assert_eq!(minimum, Some(18));
+    /// # Ok::<(), restqs::RqsError>(())
+    /// ```
+    #[must_use]
+    pub fn predicate(&self) -> PredicateRef<'_> {
+        match &self.predicate {
+            Predicate::Exists => PredicateRef::Exists,
+            Predicate::NotExists => PredicateRef::NotExists,
+            Predicate::Regex(literal) => PredicateRef::Regex(literal),
+            Predicate::Compare(Comparison::Eq, RqsValue::List(items)) => PredicateRef::In(items),
+            Predicate::Compare(Comparison::Ne, RqsValue::List(items)) => PredicateRef::NotIn(items),
+            Predicate::Compare(Comparison::Eq, value) => PredicateRef::Eq(value),
+            Predicate::Compare(Comparison::Ne, value) => PredicateRef::Ne(value),
+            Predicate::Compare(Comparison::Gt, value) => PredicateRef::Gt(value),
+            Predicate::Compare(Comparison::Gte, value) => PredicateRef::Gte(value),
+            Predicate::Compare(Comparison::Lt, value) => PredicateRef::Lt(value),
+            Predicate::Compare(Comparison::Lte, value) => PredicateRef::Lte(value),
+        }
     }
 
     /// Return the field.
@@ -179,20 +243,18 @@ impl Filter {
     /// Return the operator.
     #[must_use]
     pub fn op(&self) -> FilterOp {
-        match &self.predicate {
-            Predicate::Exists => FilterOp::Exists,
-            Predicate::NotExists => FilterOp::NotExists,
-            Predicate::Regex(_) => FilterOp::Regex,
-            Predicate::Compare(Comparison::Eq, RqsValue::List(_)) => FilterOp::In,
-            Predicate::Compare(Comparison::Ne, RqsValue::List(_)) => FilterOp::NotIn,
-            Predicate::Compare(op, _) => match op {
-                Comparison::Eq => FilterOp::Eq,
-                Comparison::Ne => FilterOp::Ne,
-                Comparison::Gt => FilterOp::Gt,
-                Comparison::Gte => FilterOp::Gte,
-                Comparison::Lt => FilterOp::Lt,
-                Comparison::Lte => FilterOp::Lte,
-            },
+        match self.predicate() {
+            PredicateRef::Exists => FilterOp::Exists,
+            PredicateRef::NotExists => FilterOp::NotExists,
+            PredicateRef::Regex(_) => FilterOp::Regex,
+            PredicateRef::In(_) => FilterOp::In,
+            PredicateRef::NotIn(_) => FilterOp::NotIn,
+            PredicateRef::Eq(_) => FilterOp::Eq,
+            PredicateRef::Ne(_) => FilterOp::Ne,
+            PredicateRef::Gt(_) => FilterOp::Gt,
+            PredicateRef::Gte(_) => FilterOp::Gte,
+            PredicateRef::Lt(_) => FilterOp::Lt,
+            PredicateRef::Lte(_) => FilterOp::Lte,
         }
     }
 

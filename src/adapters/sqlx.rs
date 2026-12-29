@@ -18,9 +18,8 @@ use std::{
 };
 
 use crate::{
-    FieldRef, Filter, RegexLiteral, RqsError, RqsQuery, RqsResult, RqsValue, SortDirection,
-    SortTerm,
-    filter::{Comparison, Predicate},
+    FieldRef, Filter, PredicateRef, RegexLiteral, RqsError, RqsQuery, RqsResult, RqsValue,
+    SortDirection, SortTerm,
 };
 
 pub use super::sqlx_columns::SqlxColumnMap;
@@ -231,18 +230,17 @@ impl<'a> FragmentBuilder<'a> {
     fn filter_clause(&mut self, filter: &Filter) -> RqsResult<String> {
         let column = quoted_field(self.dialect, self.columns, filter.field())?;
         match filter.predicate() {
-            Predicate::Exists => Ok(format!("{column} IS NOT NULL")),
-            Predicate::NotExists => Ok(format!("{column} IS NULL")),
-            Predicate::Regex(literal) => self.regex_clause(literal, &column),
-            Predicate::Compare(Comparison::Eq, RqsValue::List(values)) => {
-                self.list_clause(values, &column, "IN")
-            }
-            Predicate::Compare(Comparison::Ne, RqsValue::List(values)) => {
-                self.list_clause(values, &column, "NOT IN")
-            }
-            Predicate::Compare(op, value) => {
-                self.comparison_clause(value, &column, comparison_operator(*op))
-            }
+            PredicateRef::Exists => Ok(format!("{column} IS NOT NULL")),
+            PredicateRef::NotExists => Ok(format!("{column} IS NULL")),
+            PredicateRef::Regex(literal) => self.regex_clause(literal, &column),
+            PredicateRef::In(values) => self.list_clause(values, &column, "IN"),
+            PredicateRef::NotIn(values) => self.list_clause(values, &column, "NOT IN"),
+            PredicateRef::Eq(value) => self.comparison_clause(value, &column, "="),
+            PredicateRef::Ne(value) => self.comparison_clause(value, &column, "<>"),
+            PredicateRef::Gt(value) => self.comparison_clause(value, &column, ">"),
+            PredicateRef::Gte(value) => self.comparison_clause(value, &column, ">="),
+            PredicateRef::Lt(value) => self.comparison_clause(value, &column, "<"),
+            PredicateRef::Lte(value) => self.comparison_clause(value, &column, "<="),
         }
     }
 
@@ -322,18 +320,6 @@ fn bind_position(first: usize, preceding_binds: usize) -> RqsResult<usize> {
     first
         .checked_add(preceding_binds)
         .ok_or(RqsError::BindPositionOverflow)
-}
-
-/// Map core scalar comparisons to their SQL spelling.
-fn comparison_operator(op: Comparison) -> &'static str {
-    match op {
-        Comparison::Eq => "=",
-        Comparison::Ne => "<>",
-        Comparison::Gt => ">",
-        Comparison::Gte => ">=",
-        Comparison::Lt => "<",
-        Comparison::Lte => "<=",
-    }
 }
 
 /// Check both inclusive bounds so the last representable position is usable on every dialect.
@@ -507,7 +493,10 @@ fn append_quoted_column(sql: &mut String, dialect: SqlDialect, column: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{FieldRef, Projection, RegexLiteral, RqsQuery, SortDirection, SortTerm, ValueKind};
+    use crate::{
+        FieldRef, Projection, RegexLiteral, RqsQuery, SortDirection, SortTerm, ValueKind,
+        filter::Comparison,
+    };
 
     #[test]
     fn postgres_placeholder_formats_the_first_position() {

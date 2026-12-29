@@ -79,7 +79,7 @@ mod value;
 
 pub use catalog::{Field, FieldCatalog, FieldRef, FieldUse, ValueKind};
 pub use error::{RqsError, RqsResult};
-pub use filter::{Filter, FilterOp, RegexLiteral};
+pub use filter::{Filter, FilterOp, PredicateRef, RegexLiteral};
 pub use limits::ParserLimits;
 pub use pagination::Pagination;
 pub use parser::{Parser, ParserConfig, parse};
