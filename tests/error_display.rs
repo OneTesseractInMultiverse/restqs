@@ -245,5 +245,8 @@ fn term_budget_names_the_control_and_maximum() {
         parameter: "fields",
         max_terms: 2,
     };
-    assert_eq!(error.to_string(), "control fields exceeds 2 terms");
+    assert_eq!(
+        error.to_string(),
+        "control fields exceeds the term limit of 2"
+    );
 }

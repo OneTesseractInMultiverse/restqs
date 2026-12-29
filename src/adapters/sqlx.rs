@@ -230,8 +230,8 @@ impl<'a> FragmentBuilder<'a> {
     fn filter_clause(&mut self, filter: &Filter) -> RqsResult<String> {
         let column = quoted_field(self.dialect, self.columns, filter.field())?;
         match filter.predicate() {
-            PredicateRef::Exists => Ok(format!("{column} IS NOT NULL")),
-            PredicateRef::NotExists => Ok(format!("{column} IS NULL")),
+            PredicateRef::Exists => Ok(format_comparison(&column, "IS NOT", "NULL")),
+            PredicateRef::NotExists => Ok(format_comparison(&column, "IS", "NULL")),
             PredicateRef::Regex(literal) => self.regex_clause(literal, &column),
             PredicateRef::In(values) => self.list_clause(values, &column, "IN"),
             PredicateRef::NotIn(values) => self.list_clause(values, &column, "NOT IN"),

@@ -5,7 +5,7 @@ use proptest::{
     test_runner::{Config, FileFailurePersistence, RngSeed, TestCaseError, TestError, TestRunner},
 };
 use restqs::adapters::sqlx::SqlDialect;
-use restqs::{ParserLimits, RqsError};
+use restqs::{Parser, ParserConfig, ParserLimits, RqsError};
 use restqs_robustness::*;
 
 /// Generate up to 255 arbitrary Unicode scalar values, including query delimiters and non-ASCII
@@ -251,6 +251,38 @@ fn list_item_boundary_accepts_membership_lists() {
         .is_ok()
     });
     assert!(result.is_ok(), "{result:?}");
+}
+
+#[test]
+fn control_budgets_preserve_valid_plans_or_report_the_first_excess() -> restqs::RqsResult<()> {
+    let catalog = catalog()?;
+    let result = check(
+        (0usize..32, 0usize..32, 0usize..32, 0usize..32),
+        |(sorts, fields, sort_max, field_max)| {
+            let sort = vec!["-age"; sorts].join("%2C");
+            let projection = vec!["id"; fields].join(",");
+            let raw = format!("sort={sort}&fields={projection}");
+            let config = ParserConfig::default()
+                .with_max_sort_terms(sort_max)
+                .with_max_projection_fields(field_max);
+            let expected = if sorts > sort_max {
+                Err(RqsError::TooManyTerms {
+                    parameter: "sort",
+                    max_terms: sort_max,
+                })
+            } else if fields > field_max {
+                Err(RqsError::TooManyTerms {
+                    parameter: "fields",
+                    max_terms: field_max,
+                })
+            } else {
+                Parser::new(&catalog).parse(&raw)
+            };
+            Parser::with_config(&catalog, config).parse(&raw) == expected
+        },
+    );
+    assert!(result.is_ok(), "{result:?}");
+    Ok(())
 }
 
 #[test]

@@ -270,7 +270,7 @@ impl Display for RqsError {
                 max_terms,
             } => write!(
                 formatter,
-                "control {} exceeds {max_terms} terms",
+                "control {} exceeds the term limit of {max_terms}",
                 diagnostic_identifier(parameter)
             ),
             Self::InvalidPagination { parameter } => {

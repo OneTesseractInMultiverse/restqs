@@ -327,5 +327,8 @@ fn term_budget_redacts_an_invalid_control_name() {
         parameter: "sort\r\n",
         max_terms: 1,
     };
-    assert_eq!(error.to_string(), "control [redacted] exceeds 1 terms");
+    assert_eq!(
+        error.to_string(),
+        "control [redacted] exceeds the term limit of 1"
+    );
 }

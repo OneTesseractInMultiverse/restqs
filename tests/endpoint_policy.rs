@@ -221,6 +221,23 @@ fn decoded_projection_width_precedes_field_lookup() {
 }
 
 #[test]
+fn missing_first_field_precedes_a_long_run_of_invalid_items() {
+    let raw = format!("fields=missing{}", ",".repeat(2_041));
+    assert_eq!(controls(&raw, ParserConfig::default()), unknown("missing"));
+}
+
+#[test]
+fn empty_final_term_is_still_invalid_within_budget() {
+    let config = ParserConfig::default().with_max_sort_terms(2);
+    assert_eq!(
+        controls("sort=a,", config),
+        Err(RqsError::InvalidFieldName {
+            field: String::new()
+        })
+    );
+}
+
+#[test]
 fn duplicate_control_precedes_term_count() {
     let config = ParserConfig::default().with_max_projection_fields(1);
     assert_eq!(

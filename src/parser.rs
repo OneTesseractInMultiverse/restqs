@@ -137,8 +137,7 @@ impl<'a> Parser<'a> {
     ///
     /// Raw size and parameter-count limits precede interpretation. Optional term
     /// limits follow control byte and duplicate checks, before field resolution.
-    /// Field syntax
-    /// is checked before catalog lookup. Typed filter validation precedes duplicate
+    /// Field syntax is checked before catalog lookup. Typed filter validation precedes duplicate
     /// field/operator rejection. The first encountered error aborts the whole parse;
     /// no partial plan is returned. Omitted pagination remains unspecified and must
     /// be bounded by the executing application.
@@ -282,8 +281,13 @@ fn parse_terms<T>(
         parameter,
         max_terms,
     })?;
+    // Split always yields the first item, even for a leading comma. Reject an
+    // invalid first name before reserving space for the remainder of the input.
+    let mut items = value.split(',');
+    let first = resolve(items.next().unwrap_or_default())?;
     let mut terms = Vec::with_capacity(count);
-    for term in value.split(',') {
+    terms.push(first);
+    for term in items {
         terms.push(resolve(term)?);
     }
     Ok(terms)
