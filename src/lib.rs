@@ -77,7 +77,7 @@ mod sort;
 mod temporal;
 mod value;
 
-pub use catalog::{Field, FieldCatalog, FieldRef, ValueKind};
+pub use catalog::{Field, FieldCatalog, FieldRef, FieldUse, ValueKind};
 pub use error::{RqsError, RqsResult};
 pub use filter::{Filter, FilterOp, RegexLiteral};
 pub use limits::ParserLimits;

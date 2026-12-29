@@ -60,7 +60,7 @@ pub enum RqsError {
         /// Logical field name registered more than once.
         field: String,
     },
-    /// A query referenced a field that is not in the catalog.
+    /// A query referenced a field absent from the catalog or denied for this use.
     UnknownField {
         /// Unknown public field name.
         field: String,
@@ -95,6 +95,13 @@ pub enum RqsError {
         field: String,
         /// Maximum accepted item count.
         max_items: usize,
+    },
+    /// A decoded sort or projection control exceeded its optional term budget.
+    TooManyTerms {
+        /// Canonical control name, either `sort` or `fields`.
+        parameter: &'static str,
+        /// Maximum accepted number of terms, including repetitions.
+        max_terms: usize,
     },
     /// Pagination syntax was invalid.
     InvalidPagination {
@@ -166,6 +173,7 @@ impl RqsError {
             Self::InvalidValue { .. } => "invalid_value",
             Self::ValueTooLarge { .. } => "value_too_large",
             Self::TooManyListItems { .. } => "too_many_list_items",
+            Self::TooManyTerms { .. } => "too_many_terms",
             Self::InvalidPagination { .. } => "invalid_pagination",
             Self::NegativePagination { .. } => "negative_pagination",
             Self::LimitTooLarge { .. } => "limit_too_large",
@@ -257,6 +265,14 @@ impl Display for RqsError {
                     diagnostic_identifier(field)
                 )
             }
+            Self::TooManyTerms {
+                parameter,
+                max_terms,
+            } => write!(
+                formatter,
+                "control {} exceeds {max_terms} terms",
+                diagnostic_identifier(parameter)
+            ),
             Self::InvalidPagination { parameter } => {
                 write!(formatter, "{parameter} pagination value is invalid")
             }

@@ -12,10 +12,11 @@ use self::{
     },
 };
 use crate::{
-    FieldCatalog, FieldRef, Filter, ParserLimits, Projection, RqsError, RqsQuery, RqsResult,
-    SortTerm,
+    FieldCatalog, FieldRef, FieldUse, Filter, ParserLimits, Projection, RqsError, RqsQuery,
+    RqsResult, SortTerm,
     catalog::validate_public_name,
     filter::{Comparison, build_value_filter},
+    limits::bounded_item_count,
     parameter::decode_parameters,
     sort::split_sort_token,
 };
@@ -25,13 +26,48 @@ use crate::{
 pub struct ParserConfig {
     /// Input budgets applied during decoding and typed-plan construction.
     limits: ParserLimits,
+    /// Optional inclusive bound for requested ordering terms.
+    max_sort_terms: Option<usize>,
+    /// Optional inclusive bound for selected fields.
+    max_projection_fields: Option<usize>,
 }
 
 impl ParserConfig {
     /// Create a config with custom limits.
     #[must_use]
     pub fn with_limits(limits: ParserLimits) -> Self {
-        Self { limits }
+        Self {
+            limits,
+            ..Self::default()
+        }
+    }
+
+    /// Bound the number of decoded sort terms. Repetitions count separately.
+    /// Zero permits only an omitted or empty `sort` control.
+    #[must_use]
+    pub fn with_max_sort_terms(mut self, max: usize) -> Self {
+        self.max_sort_terms = Some(max);
+        self
+    }
+
+    /// Bound the number of requested projection fields, counting repetitions.
+    /// Zero permits only an omitted or empty `fields` control.
+    #[must_use]
+    pub fn with_max_projection_fields(mut self, max: usize) -> Self {
+        self.max_projection_fields = Some(max);
+        self
+    }
+
+    /// Return the optional sort term budget. Byte limits always apply.
+    #[must_use]
+    pub fn max_sort_terms(&self) -> Option<usize> {
+        self.max_sort_terms
+    }
+
+    /// Return the optional projection field budget. Byte limits always apply.
+    #[must_use]
+    pub fn max_projection_fields(&self) -> Option<usize> {
+        self.max_projection_fields
     }
 
     /// Return parser limits.
@@ -99,7 +135,9 @@ impl<'a> Parser<'a> {
     ///
     /// # Errors
     ///
-    /// Raw size and parameter-count limits precede interpretation. Field syntax
+    /// Raw size and parameter-count limits precede interpretation. Optional term
+    /// limits follow control byte and duplicate checks, before field resolution.
+    /// Field syntax
     /// is checked before catalog lookup. Typed filter validation precedes duplicate
     /// field/operator rejection. The first encountered error aborts the whole parse;
     /// no partial plan is returned. Omitted pagination remains unspecified and must
@@ -160,39 +198,30 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
-    /// Resolve a comma-separated sort list in order; an empty control produces no sort terms.
+    /// Replace the ordering only after validating all requested terms.
     fn apply_sort(&self, value: &str, output: &mut RqsQuery) -> RqsResult<()> {
-        if value.is_empty() {
-            output.set_sort(Vec::new());
-            return Ok(());
-        }
-
-        let sort = value
-            .split(',')
-            .map(|item| self.parse_sort_term(item))
-            .collect::<RqsResult<Vec<_>>>()?;
-        output.set_sort(sort);
+        let terms = parse_terms("sort", value, self.config.max_sort_terms(), |item| {
+            self.parse_sort_term(item)
+        })?;
+        output.set_sort(terms);
         Ok(())
     }
 
     /// Resolve one signed sort token against the catalog and construct its logical sort node.
     fn parse_sort_term(&self, item: &str) -> RqsResult<SortTerm> {
         let (field_name, direction) = split_sort_token(item);
-        let field = self.resolve_field(field_name)?;
+        let field = self.resolve_field(field_name, FieldUse::Sort)?;
         Ok(SortTerm::new(field, direction))
     }
 
-    /// Resolve requested fields in input order; an empty control leaves projection unspecified.
+    /// Assign the projection only after validating every requested field.
     fn apply_projection(&self, value: &str, output: &mut RqsQuery) -> RqsResult<()> {
-        if value.is_empty() {
-            output.set_projection(Projection::default());
-            return Ok(());
-        }
-
-        let fields = value
-            .split(',')
-            .map(|field| self.resolve_field(field))
-            .collect::<RqsResult<Vec<_>>>()?;
+        let fields = parse_terms(
+            "fields",
+            value,
+            self.config.max_projection_fields(),
+            |name| self.resolve_field(name, FieldUse::Project),
+        )?;
         output.set_projection(Projection::new(fields));
         Ok(())
     }
@@ -214,7 +243,7 @@ impl<'a> Parser<'a> {
     /// Return the decoded name for duplicate tracking alongside the independently owned node.
     fn parse_filter<'q>(&self, parameter: &'q str) -> RqsResult<(&'q str, Filter)> {
         let (field_name, expression) = split_filter(parameter)?;
-        let field = self.resolve_field(field_name)?;
+        let field = self.resolve_field(field_name, FieldUse::Filter)?;
         let parsed = match expression {
             Expression::Presence(present) => Ok(Filter::presence(field, present)),
             Expression::Comparison(op, value) => {
@@ -224,17 +253,37 @@ impl<'a> Parser<'a> {
         Ok((field_name, parsed))
     }
 
-    /// Validate public-name syntax and clone authorized metadata; reject fields absent from the
-    /// catalog.
-    fn resolve_field(&self, field_name: &str) -> RqsResult<FieldRef> {
+    /// Check syntax before lookup. Absent and disallowed fields share a single diagnostic.
+    fn resolve_field(&self, field_name: &str, usage: FieldUse) -> RqsResult<FieldRef> {
         validate_public_name(field_name)?;
         self.catalog
             .get(field_name)
+            .filter(|field| field.allows(usage))
             .map(crate::Field::to_ref)
             .ok_or_else(|| RqsError::UnknownField {
                 field: field_name.to_owned(),
             })
     }
+}
+
+/// Interpret a decoded control independently of plan mutation. A completely empty
+/// control has no terms. Count repeated terms before resolving any field.
+fn parse_terms<T>(
+    parameter: &'static str,
+    value: &str,
+    maximum: Option<usize>,
+    resolve: impl Fn(&str) -> RqsResult<T>,
+) -> RqsResult<Vec<T>> {
+    if value.is_empty() {
+        return Ok(Vec::new());
+    }
+    if let Some(max_terms) = maximum {
+        bounded_item_count(value, max_terms).ok_or(RqsError::TooManyTerms {
+            parameter,
+            max_terms,
+        })?;
+    }
+    value.split(',').map(resolve).collect()
 }
 
 /// Syntax identified before catalog authorization and value parsing.
