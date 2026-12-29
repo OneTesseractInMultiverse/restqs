@@ -7,6 +7,12 @@ line and migration notes for new incompatible lines, with a narrow documented se
 
 ## Unreleased
 
+## 0.2.4 - 2026-12-29
+
+RestQS 0.2.4 adds endpoint policies and a borrowed predicate view while reducing the cost of query
+construction. Applications using 0.2.x can keep their existing query syntax, catalog definitions and
+parser limits. The library still requires Rust 1.85 and has no external dependencies.
+
 ### Added
 
 - Use `Field::allow_only` with `FieldUse` to restrict filtering, sorting and projection independently.
@@ -22,6 +28,9 @@ line and migration notes for new incompatible lines, with a narrow documented se
 - Count membership items before allocating, compare boolean aliases without temporary strings and
   borrow duplicate keys during parsing. Reuse clause and pagination buffers and render ordering directly.
 - Extend the benchmark to cover sorting, projection, boolean and text lists, and oversized input.
+- In local measurements against 0.2.3, median time to parse and build PostgreSQL fragments fell 20.6%
+  for a mixed query, 45.1% for 64 sort terms and 46.7% for 100 booleans. Results varied across runs.
+  The [benchmarks](docs/testing-guide.md#024-measurements) exclude database execution and network I/O.
 
 ### Verification and maintenance
 

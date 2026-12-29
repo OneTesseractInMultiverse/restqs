@@ -1,7 +1,8 @@
 # Integration Guide
 
-The dependency examples use the published RestQS 0.2.3 parser and SQL adapter. Repository helpers and driver
-fixtures follow the current checkout. [Migration from 0.1.x](migration-0.2.md)
+These examples use RestQS 0.2.4. Use the optional `sqlx` feature for SQL fragments or inspect
+[borrowed predicates](api-guide.md#borrowed-predicates) directly in a custom adapter.
+[Migration from 0.1.x](migration-0.2.md)
 
 RestQS keeps framework and database code outside the core parser. A REST handler extracts the raw query string, selects
 a field catalog, and parses RQS. A repository receives the `RqsQuery` plan and translates it for the database layer.
@@ -27,7 +28,7 @@ Turn on the `sqlx` feature to use the built-in SQL fragment adapter:
 
 ```toml
 [dependencies]
-restqs = { version = "0.2.3", features = ["sqlx"] }
+restqs = { version = "0.2.4", features = ["sqlx"] }
 ```
 
 The adapter accepts a parsed plan and returns SQLx-ready parts:
@@ -208,6 +209,10 @@ Other projections, including `fields=status`, `fields=id`, and `fields=name`, re
 `users projection other than id and name` before query execution. Filter and sort access to other catalog fields is
 unchanged. Dynamic projection needs a different response type and decoder; these endpoints do not silently ignore it.
 
+The example catalog permits all three uses of its fields. If your endpoint restricts a field to filtering with
+`field.allow_only(&[FieldUse::Filter])`, a projection naming that field fails earlier with `unknown_field`.
+Keep the repository check for combinations of permitted fields that the row decoder cannot handle.
+
 Copy [the users module](../examples/support/users.rs), [the budget module](../examples/support/budget.rs), and
 `pagination.rs` as sibling modules, and declare all three.
 The module owns the endpoint catalog, trusted column mappings, projection validation, and SQL assembly. Its fixed
@@ -225,7 +230,7 @@ SQLx 0.9 requires Rust 1.94 or newer; RestQS itself retains Rust 1.85 support. A
 
 ```toml
 [dependencies]
-restqs = { version = "0.2.3", features = ["sqlx"] }
+restqs = { version = "0.2.4", features = ["sqlx"] }
 sqlx = { version = "0.9.1", default-features = false, features = ["postgres", "runtime-tokio"] }
 ```
 
@@ -252,13 +257,13 @@ role-specific field access should select the matching trusted configuration for 
 
 ### SQLite
 
-Applications select their own SQLite driver. The manifest below reproduces the fixture tested for RestQS 0.2.3.
-Its lockfile selects `libsqlite3-sys` 0.39.1 with bundled SQLite 3.54.1. Check the resolved SQLite version in
+Applications select their own SQLite driver. This example uses the SQLx revision pinned by the SQLite fixture.
+The fixture lockfile selects `libsqlite3-sys` 0.39.1 with bundled SQLite 3.54.1. Check the resolved SQLite version in
 the application's lockfile after updates. [Dependency maintenance](dependencies.md#current-direct-dependencies)
 
 ```toml
 [dependencies]
-restqs = { version = "0.2.3", features = ["sqlx"] }
+restqs = { version = "0.2.4", features = ["sqlx"] }
 sqlx = { git = "https://github.com/transact-rs/sqlx", rev = "10462fa4414c6c7f1ed1d39bb31678e3b726878c", default-features = false, features = ["sqlite", "runtime-tokio"] }
 ```
 
@@ -282,8 +287,8 @@ RestQS supports Rust 1.85. Dynamic SQL uses `AssertSqlSafe` only after trusted r
 The [isolated SQLite fixture](https://github.com/OneTesseractInMultiverse/restqs/tree/main/integration-tests/sqlite)
 compiles this binding and row-decoding flow and includes the same users and pagination modules by path. Run
 `make verify-sqlite` from a repository checkout. It executes the pinned SQLx revision with bundled SQLite 3.54.1 in memory, checking
-returned rows for both sort directions, multiple terms, and pagination. No server or credentials are needed. This
-separate test crate is excluded from the published package and ordinary unit suite; the stable Rust CI job runs it explicitly.
+returned rows for both sort directions, multiple terms, and pagination. No server or credentials are needed.
+The fixture lives outside the library package and ordinary unit suite. The stable Rust CI job runs it explicitly.
 
 ### Database Conformance Suites
 
@@ -298,7 +303,7 @@ Both paths use a fixed `id,name` response.
 
 Run `make verify-sqlite` without services, or configure the two test URLs documented in the fixture README and run
 `make verify-services`. Stable CI supplies isolated services and executes the suite as part of the required Rust check.
-The core unit suite and published crate remain independent of database drivers and connection configuration.
+The core unit suite and library crate remain independent of database drivers and connection configuration.
 
 ### Security Boundary In The Examples
 
@@ -312,23 +317,23 @@ the example bind functions, which mirrors the parser contract.
 ## Web Handlers
 
 Read the raw query component from the request URI, without a leading `?` or prior form decoding. Select an authorized
-catalog and call `parse`. The library is independent of the web framework and response serialization format.
+catalog and call `parse` for default limits. For [endpoint-specific limits](api-guide.md#endpoint-policies),
+reuse a configured `Parser` across requests with the same permissions. This endpoint lets clients filter by
+`status` and order by `id`. The repository chooses the response columns.
 
 ```rust
-use restqs::{FieldCatalog, RqsQuery, parse};
+use restqs::{Field, FieldCatalog, FieldUse, Parser, ParserConfig, ValueKind};
 
-/// Parse an endpoint query against its application-owned field authorization.
-fn parse_users_query(raw_query: &str) -> restqs::RqsResult<RqsQuery> {
-    let catalog = FieldCatalog::new()
-        .allow_text("status")?
-        .allow_integer("age")?
-        .allow_boolean("active")?;
+let catalog = FieldCatalog::new()
+    .allow(Field::new("status", ValueKind::Text)?.allow_only(&[FieldUse::Filter]))?
+    .allow(Field::new("id", ValueKind::Integer)?.allow_only(&[FieldUse::Sort]))?;
+let config = ParserConfig::default()
+    .with_max_sort_terms(1)
+    .with_max_projection_fields(0);
+let parser = Parser::with_config(&catalog, config);
 
-    parse(raw_query, &catalog)
-}
-
-let plan = parse_users_query("status=active&age>=18")?;
-assert_eq!(plan.filters().len(), 2);
+let plan = parser.parse("status=active&sort=-id")?;
+assert_eq!(plan.sort()[0].field().public_name(), "id");
 # Ok::<(), restqs::RqsError>(())
 ```
 
@@ -339,7 +344,7 @@ Keep authentication, HTTP status mapping, request deadlines, and response serial
 A custom adapter reads `RqsQuery` and returns a repository-specific type. The adapter has one job: translate a valid
 plan into query builder data. It does not parse request text and does not decide authorization.
 
-For adapters that inspect both an operator and its operand, the current checkout adds `Filter::predicate()`.
+Use `Filter::predicate()` to inspect an operator and its typed operand together without copying a value.
 The [in-memory adapter](../examples/support/in_memory.rs) matches `PredicateRef::Gte(RqsValue::Integer(age))`
 on the logical field `age`, borrowing the operand from the plan. The following example uses `Filter::op()` to
 count range filters without reading their values.

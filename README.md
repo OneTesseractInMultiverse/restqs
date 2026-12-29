@@ -23,9 +23,9 @@ flowchart LR
 
 ## Install
 
-**RestQS 0.2.3** is a compatible performance update for the 0.2 line. The core parser and optional SQL adapter
-require Rust 1.85 or newer and have no external dependencies. [Published crate](https://crates.io/crates/restqs/0.2.3)
-· [0.2.3 API documentation](https://docs.rs/restqs/0.2.3/restqs/)
+**RestQS 0.2.4** adds optional endpoint policies and a borrowed view of typed predicates while preserving
+existing 0.2 query syntax and defaults. The core parser and optional SQL adapter require Rust 1.85 or newer
+and have no external dependencies. [Crate versions](https://crates.io/crates/restqs) · [API documentation](https://docs.rs/restqs/)
 
 Applications upgrading from 0.1.x need to update their catalog and column mappings.
 [Migration guide](docs/migration-0.2.md)
@@ -34,14 +34,14 @@ Use the core parser with no runtime dependencies:
 
 ```toml
 [dependencies]
-restqs = "0.2.3"
+restqs = "0.2.4"
 ```
 
 Turn on the SQLx-oriented adapter contract with the `sqlx` feature:
 
 ```toml
 [dependencies]
-restqs = { version = "0.2.3", features = ["sqlx"] }
+restqs = { version = "0.2.4", features = ["sqlx"] }
 ```
 
 The `sqlx` feature exposes fragment generation for SQLx-style repositories.
@@ -52,11 +52,12 @@ Repositories must append parsed pagination and bind its values before execution.
 The [pagination examples](docs/integrations.md#pagination-contract) cover PostgreSQL
 placeholder numbering, SQLite offset-only requests, and checked integer conversion.
 
-## Performance in 0.2.3
+## Performance in 0.2.4
 
-Across five in-memory workloads, median time to parse a request and build PostgreSQL fragments fell **26–47%**.
-For a 100-item membership filter, SQL fragment generation alone fell from **4.43 µs to 1.40 µs**. The measurements
-exclude database execution and network I/O. [Workloads, timings and reproduction command](docs/testing-guide.md#performance-measurements)
+In a local comparison with 0.2.3, median time to parse a request and build PostgreSQL fragments fell
+**20.6%** for two filters with sorting, projection and a limit, **45.1%** for 64 sort terms and **46.7%**
+for a 100-item boolean list. Results varied by workload and run. These timings exclude database execution
+and network I/O. [All workloads, measurements and reproduction steps](docs/testing-guide.md#performance-measurements)
 
 ## Quick Start
 
@@ -95,12 +96,12 @@ assert_eq!(value, Some(&RqsValue::Text("active".to_owned())));
 # Ok::<(), restqs::RqsError>(())
 ```
 
-## Endpoint policies on the development branch
+## Endpoint policies
 
-The current checkout adds optional field permissions, sort and projection limits, and a borrowed
-predicate view. These additions are **unreleased**. Existing catalogs and parser defaults still work.
+Use `Field::allow_only` to limit which fields clients can filter, sort or select. By default, every
+registered field allows all three operations. Regex requires separate permission.
 
-For example, this endpoint accepts a status filter but only returns names. It also permits ordering by name.
+This endpoint accepts a status filter and lets clients sort by name and request the name field.
 
 ```rust
 use restqs::{Field, FieldCatalog, FieldUse, Parser, ParserConfig, ValueKind};
@@ -117,10 +118,13 @@ assert_eq!(plan.projection().fields()[0].public_name(), "name");
 # Ok::<(), restqs::RqsError>(())
 ```
 
-The same parser rejects `fields=status` with `unknown_field`. The repository still controls the default
-response and row access. Adapters can match `Filter::predicate()` to inspect an operation and its typed
-operand together, including list slices and regex literals. See [endpoint policies](docs/api-guide.md#endpoint-policies)
-and [borrowed predicates](docs/api-guide.md#borrowed-predicates).
+The same parser rejects `fields=status` with `unknown_field` and `sort=name,name` with `too_many_terms`.
+The two count limits are independent and opt-in. The repository still controls the default response and
+row access. See [endpoint policies](docs/api-guide.md#endpoint-policies).
+
+Adapters can match the `PredicateRef` returned by `Filter::predicate()` to inspect each operation and
+its typed operand together. This borrows values, list slices and regex literals from the owned plan.
+See [borrowed predicates](docs/api-guide.md#borrowed-predicates).
 
 ## Syntax Overview
 
@@ -282,16 +286,16 @@ The PostgreSQL example uses SQLx 0.9.1 and requires Rust 1.94 or newer.
 
 ```toml
 [dependencies]
-restqs = { version = "0.2.3", features = ["sqlx"] }
+restqs = { version = "0.2.4", features = ["sqlx"] }
 sqlx = { version = "0.9.1", default-features = false, features = ["postgres", "runtime-tokio"] }
 ```
 
-To reproduce the SQLite example tested for 0.2.3, use Rust 1.94 or newer and the SQLx revision below.
+To reproduce the SQLite example, use Rust 1.94 or newer and the SQLx revision below.
 The fixture locks `libsqlite3-sys` 0.39.1 with bundled SQLite 3.54.1. [Dependency details](docs/dependencies.md#current-direct-dependencies)
 
 ```toml
 [dependencies]
-restqs = { version = "0.2.3", features = ["sqlx"] }
+restqs = { version = "0.2.4", features = ["sqlx"] }
 sqlx = { git = "https://github.com/transact-rs/sqlx", rev = "10462fa4414c6c7f1ed1d39bb31678e3b726878c", default-features = false, features = ["sqlite", "runtime-tokio"] }
 ```
 
@@ -358,7 +362,7 @@ make package-list
 make package
 ```
 
-`make test` runs all in-memory tests. `make coverage` fails on any uncovered
+`make test` runs the library and example tests. `make coverage` fails on any uncovered
 source line. `make verify` checks formatting, type checking, Clippy, tests,
 doctests (including this README and the API guide), and rustdoc with and without
 the `sqlx` feature. It also verifies the Rust/Python assertion-policy tools.

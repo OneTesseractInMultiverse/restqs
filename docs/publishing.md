@@ -9,6 +9,8 @@ and its Python tests stay in `.github/` and are excluded from the crate.
 
 ## Publication Records
 
+For the newest release, check the [live publication record](https://github.com/OneTesseractInMultiverse/restqs/blob/main/docs/publishing.md#publication-records).
+
 **RestQS 0.2.3 was published on 2026-12-02** (America/Costa_Rica). Its Rust 1.85 minimum, empty default
 features, optional `sqlx` adapter, and dependency-free manifest remain the supported library contract.
 
@@ -101,7 +103,7 @@ Expect `can_admins_bypass: false`, the required reviewer, `prevent_self_review: 
 
 ## Trusted Publishing
 
-Trusted Publishing was used for the 0.2.0 publication. In
+RestQS publishes through GitHub Actions using Trusted Publishing. In
 [the crate settings](https://crates.io/crates/restqs/settings), verify the saved GitHub Actions Trusted Publisher matches:
 
 | Setting | Value |
@@ -122,23 +124,23 @@ four settings above and the GitHub environment rules before rerunning the workfl
 
 ## Preparing an Update
 
-The examples below use 0.2.4. Select an available version and use it consistently in the manifest, notes and tag.
+The examples below use 0.2.5. Select an available version and use it consistently in the manifest, notes and tag.
 
 1. Update `Cargo.toml` to an unpublished version and update `CHANGELOG.md`. Complete the API/behavior comparison and
    migration-note steps in [the release checklist](release-checklist.md#prepare-the-version), then merge the PR.
-2. Create and push the matching tag on the reviewed `main` commit. For example, after changing the manifest to `0.2.4`:
+2. Create and push the matching tag on the reviewed `main` commit. For example, after changing the manifest to `0.2.5`:
 
    ```sh
    git switch main
    git pull --ff-only
-   git tag -a v0.2.4 -m 'Release v0.2.4'
-   git push origin v0.2.4
+   git tag -a v0.2.5 -m 'Release v0.2.5'
+   git push origin v0.2.5
    ```
 
 3. Validate without publishing or creating a GitHub release:
 
    ```sh
-   gh workflow run publish.yml --ref main -f tag=v0.2.4 -f publish=false
+   gh workflow run publish.yml --ref main -f tag=v0.2.5 -f publish=false
    gh run list --workflow publish.yml
    ```
 
@@ -149,7 +151,7 @@ The examples below use 0.2.4. Select an available version and use it consistentl
 4. Prepare a draft GitHub release for the validated tag using the reviewed changelog notes:
 
    ```sh
-   gh release create v0.2.4 --verify-tag --draft --title v0.2.4 --notes-file release-notes.md
+   gh release create v0.2.5 --verify-tag --draft --title v0.2.5 --notes-file release-notes.md
    ```
 
    Keep `release-notes.md` outside the package, or remove it after use. A draft does not publish to crates.io.
@@ -157,7 +159,7 @@ The examples below use 0.2.4. Select an available version and use it consistentl
 
 
    ```sh
-   gh release edit v0.2.4 --draft=false
+   gh release edit v0.2.5 --draft=false
    ```
 
 5. Wait for the release checks, then approve the `crates-io` deployment from the Actions run. Check the published version
@@ -168,7 +170,7 @@ The examples below use 0.2.4. Select an available version and use it consistentl
 Use manual publication to retry a failed run for an unpublished version:
 
 ```sh
-gh workflow run publish.yml --ref main -f tag=v0.2.4 -f publish=true
+gh workflow run publish.yml --ref main -f tag=v0.2.5 -f publish=true
 ```
 
 Retries run all gates again and still require approval. If an upload timed out, check crates.io before retrying: a

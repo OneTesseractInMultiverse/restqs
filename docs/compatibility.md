@@ -91,7 +91,7 @@ MSRV. Keep installation examples clear about that distinction.
 
 ## Public API Comparison Baseline
 
-Use published **0.2.3** as the comparison baseline for the next compatible update. This baseline is also recorded in
+The 0.2.4 release uses published **0.2.3** as its comparison baseline. For subsequent releases consult
 [the current repository policy](https://github.com/OneTesseractInMultiverse/restqs/blob/main/docs/compatibility.md#public-api-comparison-baseline).
 
 - Tag: [`v0.2.3`](https://github.com/OneTesseractInMultiverse/restqs/releases/tag/v0.2.3).

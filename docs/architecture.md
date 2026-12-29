@@ -1,8 +1,8 @@
 # Architecture
 
-RestQS is a boundary library. It receives request query text and returns a typed plan that application adapters can
-translate into database calls. It is not an ORM, authorization layer, query executor, request framework, or SQL builder
-in the core crate.
+RestQS accepts request query text and returns a typed plan that application adapters can translate into database
+calls. In 0.2.4, applications can configure [field permissions and control limits](api-guide.md#endpoint-policies)
+and inspect [typed predicates](api-guide.md#borrowed-predicates) through the same database-independent API.
 
 The core design follows hexagonal architecture. The inbound side accepts raw RQS text and a trusted field catalog. The
 outbound side receives `RqsQuery`. Adapters live at that outbound edge and translate the plan for a database library.
@@ -11,18 +11,21 @@ outbound side receives `RqsQuery`. Adapters live at that outbound edge and trans
 flowchart LR
   http["HTTP framework"] --> app["Application service"]
   app --> catalog["Endpoint catalog"]
+  app --> limits["Parser configuration"]
   app --> parser["RestQS core"]
   catalog --> parser
+  limits --> parser
   parser --> plan["RqsQuery"]
   plan --> sqlx["SQLx adapter"]
   columns["Trusted SQL column map"] --> sqlx
   plan --> custom["Custom repository adapter"]
-  sqlx --> db["Relational database"]
+  sqlx --> repo["Application repository"]
+  repo --> db["Relational database"]
   custom --> db
 ```
 
-This boundary gives the parser a narrow job. It validates shape, resolves fields, casts values, and returns data. It
-does not decide who can see a field. The host application builds the catalog for each endpoint, tenant, or role.
+The host application chooses the catalog and limits for each endpoint, tenant or role. The parser enforces that
+policy, resolves fields, casts values and returns data. Only the application repository executes SQL.
 
 ## Responsibility Model
 
@@ -69,11 +72,14 @@ control value sizes, and computes canonical control keys and duplicate rejection
 successfully applied control. Both identity sets are created afresh per parse. Control duplicates are rejected before
 the repeated value is interpreted, including when either value is empty or the names use equivalent URL encoding.
 
-The pure `parse_terms` computation handles empty controls, counts comma-separated terms and resolves their
-fields in order. Optional limits on `ParserConfig` apply after the control byte and duplicate checks and
-before name resolution. The sort and projection coordinators assign a complete collection only on success.
+The pure `parse_terms` computation treats an empty control as zero terms. It counts comma-separated terms,
+including repetitions, after the control byte and duplicate checks. Exceeding either optional count on
+`ParserConfig` returns `too_many_terms` before name resolution. For a nonempty control within budget, it
+resolves the first field before reserving space for the observed count. The sort and projection coordinators
+assign a complete collection only on success.
 
 The internal `filter_policy` module pairs a borrowed decoded name with the normalized operator token.
+The parser keeps decoded components alive for the entire parse so the duplicate keys can borrow those names.
 `apply_filter` validates each filter before inserting the key once and checking the insertion result.
 Only a duplicate diagnostic needs its own copy of the key's name. Distinct operators on the same field
 retain distinct identities.
@@ -130,9 +136,10 @@ This rule keeps changes local. A new scalar type belongs in `catalog` and
 | Projection | `Projection`    | Fields requested for selection    |
 | Pagination | `Pagination`    | Limit and offset data             |
 
-Each filter stores a logical `FieldRef` resolved through `FieldCatalog`, including its name, value kind, and regex
-permission. Filters, sorting, and projections contain no physical column names. User input stays in typed `RqsValue`
-values. SQL repositories supply a separate trusted column map and bind values through the database library.
+Each resolved `FieldRef` owns a snapshot of the logical name, value kind and regex setting. Field-use checks
+take place during parsing. The plan contains only the approved operations, so it can outlive the catalog.
+Physical column names stay in a separate trusted adapter map. SQL repositories bind the typed values through
+the database library.
 
 The plan is database-neutral. SQLx-oriented and custom repositories can read the same plan. This keeps parsing tests
 independent from database tests.
@@ -177,9 +184,10 @@ A shared placeholder formatter writes numbered PostgreSQL positions or anonymous
 Membership translation checks the entire inclusive position range before rendering a single clause and extending
 the bind vector. Null comparisons and existence predicates consume no positions.
 
-In the 0.2.3 release benchmark, building a PostgreSQL clause for 100 integers went from 110 allocations
-and 106 reallocations to five allocations and zero reallocations. These counts cover translation of an existing
-plan with a reusable adapter. [Benchmark results](testing-guide.md#performance-measurements)
+The [0.2.3 benchmark](https://github.com/OneTesseractInMultiverse/restqs/pull/95) measured translation
+of an existing 100-integer membership plan with a reusable PostgreSQL adapter. Compared with 0.2.2, allocations
+fell from 110 to five and reallocations from 106 to zero. The [0.2.4 benchmark suite](testing-guide.md#performance-measurements)
+also covers boolean and text lists, sorting, projection and oversized membership input.
 
 ```mermaid
 sequenceDiagram
@@ -209,7 +217,10 @@ parsing.
 ## Test Architecture
 
 Tests mirror the module boundaries. Parser tests prove syntax and plan shape. Catalog tests prove identifier validation.
-Value tests prove type parsing. Adapter tests prove fragment text and bind order.
+Value tests prove type parsing. Adapter tests prove fragment text and bind order. The dialect checks require
+successful translation for supported plans and the first expected rejection in request order for unsupported
+plans. [Database rejection tests](testing-guide.md#database-rejection-checks) distinguish policy errors from
+fixture setup failures.
 
 Each test has one assertion. A test can prepare data, parse input, and call a helper. The final verification checks one
 fact. This keeps failures precise and keeps test intent clear during review.
