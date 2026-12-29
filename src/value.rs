@@ -2,6 +2,7 @@
 
 use crate::{
     ParserLimits, RqsError, RqsResult, ValueKind,
+    limits::bounded_item_count,
     temporal::{is_valid_date, is_valid_datetime},
 };
 
@@ -67,7 +68,7 @@ pub(crate) fn parse_value(
     }
 }
 
-/// Split comma-delimited items, enforce the item count, and parse trimmed scalars of one catalog
+/// Check the item count before allocating or converting trimmed scalars of one catalog
 /// kind. Empty lists remain valid core values; items are not recursively parsed as wrappers or
 /// nulls.
 fn parse_list(
@@ -80,18 +81,16 @@ fn parse_list(
         return Ok(RqsValue::List(Vec::new()));
     }
 
-    let items = raw.split(',').collect::<Vec<_>>();
-    if items.len() > limits.max_list_items {
-        return Err(RqsError::TooManyListItems {
+    let count = bounded_item_count(raw, limits.max_list_items).ok_or_else(|| {
+        RqsError::TooManyListItems {
             field: field.to_owned(),
             max_items: limits.max_list_items,
-        });
+        }
+    })?;
+    let mut parsed = Vec::with_capacity(count);
+    for item in raw.split(',') {
+        parsed.push(parse_scalar(field, item.trim(), kind)?);
     }
-
-    let parsed = items
-        .into_iter()
-        .map(|item| parse_scalar(field, item.trim(), kind))
-        .collect::<RqsResult<Vec<_>>>()?;
     Ok(RqsValue::List(parsed))
 }
 
@@ -132,10 +131,18 @@ fn parse_float(raw: &str) -> Option<RqsValue> {
 
 /// Accept case-insensitive true/yes/on/1 and false/no/off/0; all other spellings return None.
 fn parse_boolean(raw: &str) -> Option<RqsValue> {
-    match raw.to_ascii_lowercase().as_str() {
-        "1" | "true" | "yes" | "on" => Some(RqsValue::Boolean(true)),
-        "0" | "false" | "no" | "off" => Some(RqsValue::Boolean(false)),
-        _ => None,
+    if ["1", "true", "yes", "on"]
+        .iter()
+        .any(|s| raw.eq_ignore_ascii_case(s))
+    {
+        Some(RqsValue::Boolean(true))
+    } else if ["0", "false", "no", "off"]
+        .iter()
+        .any(|s| raw.eq_ignore_ascii_case(s))
+    {
+        Some(RqsValue::Boolean(false))
+    } else {
+        None
     }
 }
 

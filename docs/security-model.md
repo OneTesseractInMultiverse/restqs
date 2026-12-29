@@ -176,6 +176,10 @@ size limit still require regex permission. Controls are size-checked before pars
 uses the control name (`sort`, `fields`, `limit`, or `skip`). Existence filters have no value and remain valid when
 `max_value_bytes` is zero. List item limits and numeric pagination limits apply independently.
 
+The development branch also provides independent sort and projection counts. A 2 KiB decoded value can
+hold 1,024 one-letter field names separated by commas. Use the [endpoint policies](api-guide.md#endpoint-policies)
+to cap those controls before the parser builds their plan nodes. Membership limits apply separately.
+
 Applications can set tighter limits per endpoint:
 
 ```rust
@@ -229,7 +233,9 @@ flowchart TD
 ```
 
 Do not build one global catalog for every route. Build catalogs from resource contracts. Then add authorization rules
-before parsing or during catalog selection.
+before parsing or during catalog selection. On the development branch, use `Field::allow_only` to grant
+filtering, sorting and projection separately. Omitted or empty `fields` still delegates selection to the
+repository. Keep that default response within the caller's permissions, including when a field is filter-only.
 
 ## Logging And Error Responses
 
@@ -239,9 +245,8 @@ replaced in full with `[redacted]`. This prevents embedded newlines, terminal es
 malformed field text containing values from entering the message. Valid identifiers longer than the display limit can
 still be registered in the catalog.
 
-Field syntax is validated before catalog lookup for filters, sorting, and projection. Malformed nonempty names now
-return `invalid_field_name` rather than `unknown_field`; valid names absent from the catalog still return
-`unknown_field`. The error-code strings themselves are unchanged.
+Field syntax is validated before catalog lookup for filters, sorting and projection. Malformed names
+return `invalid_field_name`. Both unregistered names and denied uses return `unknown_field`.
 
 Use Display (`{}`) or error codes for ordinary logging. Error fields and Debug (`{:?}`) retain the original input; they
 are not redacted and should only be exposed under a deliberate debug policy.

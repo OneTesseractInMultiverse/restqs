@@ -320,3 +320,15 @@ fn error_redacts_identifier_above_display_byte_limit() {
 
     assert_eq!(error.to_string(), "field [redacted] is not allowed");
 }
+
+#[test]
+fn term_budget_redacts_an_invalid_control_name() {
+    let error = RqsError::TooManyTerms {
+        parameter: "sort\r\n",
+        max_terms: 1,
+    };
+    assert_eq!(
+        error.to_string(),
+        "control [redacted] exceeds the term limit of 1"
+    );
+}

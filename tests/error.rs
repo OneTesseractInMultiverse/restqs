@@ -45,6 +45,10 @@ fn all_error_codes_are_stable() {
             field: "status".to_owned(),
             max_items: 1,
         },
+        RqsError::TooManyTerms {
+            parameter: "sort",
+            max_terms: 2,
+        },
         RqsError::InvalidPagination { parameter: "limit" },
         RqsError::NegativePagination { parameter: "skip" },
         RqsError::LimitTooLarge { max_limit: 1 },
@@ -81,6 +85,7 @@ fn all_error_codes_are_stable() {
             "invalid_value",
             "value_too_large",
             "too_many_list_items",
+            "too_many_terms",
             "invalid_pagination",
             "negative_pagination",
             "limit_too_large",

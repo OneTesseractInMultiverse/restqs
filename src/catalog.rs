@@ -41,10 +41,24 @@ impl ValueKind {
     }
 }
 
+/// The role of a logical field in a request. Regex filtering also requires
+/// [`Field::allow_regex`], independently of these permissions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum FieldUse {
+    /// Comparisons, membership, regex and existence predicates.
+    Filter,
+    /// Signed or unsigned terms in `sort`.
+    Sort,
+    /// Selection in `fields`.
+    Project,
+}
+
 /// One authorized logical query field with a value kind and capabilities.
 ///
 /// Build fields from trusted application configuration. A field authorizes a
 /// logical name; it does not identify a database column or grant access to rows.
+/// All three uses are permitted until restricted by [`Self::allow_only`].
 /// Regex is disabled until [`Self::allow_regex`] is called.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Field {
@@ -54,6 +68,12 @@ pub struct Field {
     value_kind: ValueKind,
     /// Catalog authorization for slash-form regex values; false unless explicitly enabled.
     regex_allowed: bool,
+    /// Permit predicates on the field.
+    filterable: bool,
+    /// Permit ordering by the field.
+    sortable: bool,
+    /// Permit selecting the field.
+    projectable: bool,
 }
 
 impl Field {
@@ -75,7 +95,33 @@ impl Field {
             public_name,
             value_kind,
             regex_allowed: false,
+            filterable: true,
+            sortable: true,
+            projectable: true,
         })
+    }
+
+    /// Replace the allowed uses of this field. An empty slice denies all uses.
+    ///
+    /// Repeated entries have no effect. Requests using a field in a denied role
+    /// receive [`RqsError::UnknownField`], just like an unregistered name.
+    /// This leaves the separate regex setting unchanged.
+    #[must_use]
+    pub fn allow_only(mut self, uses: &[FieldUse]) -> Self {
+        self.filterable = uses.contains(&FieldUse::Filter);
+        self.sortable = uses.contains(&FieldUse::Sort);
+        self.projectable = uses.contains(&FieldUse::Project);
+        self
+    }
+
+    /// Return whether this catalog field may be used in the specified role.
+    #[must_use]
+    pub fn allows(&self, usage: FieldUse) -> bool {
+        match usage {
+            FieldUse::Filter => self.filterable,
+            FieldUse::Sort => self.sortable,
+            FieldUse::Project => self.projectable,
+        }
     }
 
     /// Permit regex values for this field.

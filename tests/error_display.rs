@@ -238,3 +238,15 @@ fn bind_overflow_message_identifies_the_platform_limit() {
         "bind position exceeds the platform integer range"
     );
 }
+
+#[test]
+fn term_budget_names_the_control_and_maximum() {
+    let error = RqsError::TooManyTerms {
+        parameter: "fields",
+        max_terms: 2,
+    };
+    assert_eq!(
+        error.to_string(),
+        "control fields exceeds the term limit of 2"
+    );
+}

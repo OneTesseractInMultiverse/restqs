@@ -296,3 +296,17 @@ fn parser_accepts_typed_uuid_cast() -> restqs::RqsResult<()> {
     );
     Ok(())
 }
+
+#[test]
+fn boolean_lists_accept_every_alias_with_mixed_ascii_case() -> restqs::RqsResult<()> {
+    let plan = parse(
+        "active=in(1,TrUE,yEs,oN,0,FaLse,NO,ofF)",
+        &scalar_catalog()?,
+    )?;
+    let expected = [true, true, true, true, false, false, false, false].map(RqsValue::Boolean);
+    assert_eq!(
+        plan.filters()[0].value(),
+        Some(&RqsValue::List(expected.to_vec()))
+    );
+    Ok(())
+}

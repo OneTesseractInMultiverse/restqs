@@ -1,6 +1,11 @@
 //! Mysql contract checks; each test owns one assertion and helpers return setup/results.
 
-use restqs_service_tests::mysql;
+#[path = "../../support/rejection.rs"]
+mod rejection;
+
+use rejection::policy_error;
+use restqs::RqsError;
+use restqs_service_tests::{budget::BudgetError, mysql};
 use sqlx::{MySqlPool, mysql::MySqlPoolOptions};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -35,8 +40,11 @@ async fn seed_and_query(
     regex: bool,
 ) -> TestResult<Vec<(i64, String)>> {
     seed(pool).await?;
-    let _ = regex;
-    mysql::list_users(pool, raw).await
+    if regex {
+        mysql::regex_users(pool, raw).await
+    } else {
+        mysql::list_users(pool, raw).await
+    }
 }
 
 /// Create and populate a fixture users table using trusted test data and bound values.
@@ -141,20 +149,48 @@ fn fixed_projection() -> TestResult {
 
 #[test]
 #[ignore = "requires RESTQS_MYSQL_URL"]
-fn rejects_partial_projection() {
-    assert!(users("fields=status", false).is_err());
+fn rejects_partial_projection() -> TestResult {
+    assert_eq!(
+        policy_error(users("fields=status", false))?,
+        Some(RqsError::AdapterUnsupported {
+            feature: "users projection other than id and name"
+        })
+    );
+    Ok(())
 }
 
 #[test]
 #[ignore = "requires RESTQS_MYSQL_URL"]
-fn rejects_ordered_null() {
-    assert!(users("age>null", false).is_err());
+fn rejects_ordered_null() -> TestResult {
+    assert_eq!(
+        policy_error(users("age>null", false))?,
+        Some(RqsError::AdapterUnsupported {
+            feature: "ordered null comparison"
+        })
+    );
+    Ok(())
 }
 
 #[test]
 #[ignore = "requires RESTQS_MYSQL_URL"]
-fn rejects_excessive_offset() {
-    assert!(users("skip=10001", false).is_err());
+fn rejects_excessive_offset() -> TestResult {
+    assert_eq!(
+        policy_error(users("skip=10001", false))?,
+        Some(BudgetError::OffsetExceeded)
+    );
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires RESTQS_MYSQL_URL"]
+fn default_endpoint_rejects_regex() -> TestResult {
+    assert_eq!(
+        policy_error(users("name=/^A/", false))?,
+        Some(RqsError::RegexDisabled {
+            field: "name".to_owned()
+        })
+    );
+    Ok(())
 }
 
 #[test]
@@ -166,6 +202,12 @@ fn supported_regex_matches_rows() -> TestResult {
 
 #[test]
 #[ignore = "requires RESTQS_MYSQL_URL"]
-fn unsupported_regex_flags_are_rejected() {
-    assert!(users("name=/^A/i", true).is_err());
+fn unsupported_regex_flags_are_rejected() -> TestResult {
+    assert_eq!(
+        policy_error(users("name=/^A/i", true))?,
+        Some(RqsError::AdapterUnsupported {
+            feature: "mysql regex flags"
+        })
+    );
+    Ok(())
 }

@@ -32,7 +32,7 @@ query capabilities. Physical storage names are configured separately by each ada
 `FieldCatalog::allow` and every `allow_*` builder reject an already registered public name with
 `RqsError::DuplicateField` (`duplicate_field`). Identical definitions are also duplicates. Matching uses the exact,
 case-sensitive public name; distinct aliases can still map to the same trusted SQL column. There is no replacement
-operation: configure each field's type and regex permission before registering it. See
+operation. Configure each field's type and permissions before registering it. See
 [catalog migration](migration-0.2.md#duplicate-catalog-registrations) for previously composed catalogs that relied on
 overwriting entries.
 
@@ -64,6 +64,52 @@ matching happens after URL decoding. Physical SQL columns may still use these na
 
 Use a different catalog for each resource shape or authorization context. A public search endpoint can expose a small
 set of fields. An internal endpoint can expose a larger set. Both paths use the same parser.
+
+### Endpoint policies
+
+The development branch adds `Field::allow_only` and independent control limits. The published 0.2.3
+API supports the original defaults. New fields permit all three roles by default.
+
+| Role | Requests that require it |
+| --- | --- |
+| `FieldUse::Filter` | Comparisons, list membership, presence, absence and regex predicates |
+| `FieldUse::Sort` | Every term in `sort`, including signed terms |
+| `FieldUse::Project` | Every requested field in `fields` |
+
+`allow_only` replaces the set of permitted roles. Repeated entries have no effect, and an empty slice denies
+all uses. Inspect the current policy with `field.allows(role)`. Regex also requires `allow_regex()` on the
+field and opt-in by the adapter. A denied use returns `unknown_field` before any filter value conversion.
+
+```rust
+use restqs::{Field, FieldCatalog, FieldUse, RqsError, ValueKind, parse};
+
+let status = Field::new("status", ValueKind::Text)?.allow_only(&[FieldUse::Filter]);
+let catalog = FieldCatalog::new().allow(status)?;
+assert_eq!(parse("fields=status", &catalog), Err(RqsError::UnknownField { field: "status".into() }));
+# Ok::<(), restqs::RqsError>(())
+```
+
+`ParserConfig::with_max_sort_terms` and `with_max_projection_fields` set independent inclusive limits.
+The corresponding getters return `None` by default. Existing byte limits still apply. A completely empty
+control has zero terms. Repeated names count individually, including after percent decoding.
+
+```rust
+use restqs::{FieldCatalog, Parser, ParserConfig, ParserLimits, RqsError};
+
+let catalog = FieldCatalog::new().allow_integer("id")?;
+let config = ParserConfig::with_limits(ParserLimits::default())
+    .with_max_sort_terms(1)
+    .with_max_projection_fields(0);
+let parser = Parser::with_config(&catalog, config);
+assert_eq!(parser.parse("sort=id%2C-id"), Err(RqsError::TooManyTerms {
+    parameter: "sort", max_terms: 1,
+}));
+# Ok::<(), restqs::RqsError>(())
+```
+
+The parser checks decoded bytes first, then duplicate controls, then term counts, then individual field
+syntax and permissions. `max_list_items` continues to govern membership operands only. Repositories
+remain responsible for the default selection, accepted column combinations and row authorization.
 
 ## Value Kinds
 
@@ -235,6 +281,28 @@ assert_eq!(query.filters()[0].op(), FilterOp::NotExists);
 Duplicate filters with the same field and operator fail. This rule prevents ambiguous plans such as `age>18&age>21`.
 Distinct range filters stay valid, so
 `age>18&age<65` returns two filters.
+
+### Borrowed predicates
+
+On the development branch, `Filter::predicate()` returns a `PredicateRef` tied to the owned filter.
+It works with default features. Membership variants borrow slices, regex borrows its literal and each
+scalar comparison borrows one value, which may be null. Presence and absence have no operand.
+The existing `op()`, `value()` and `regex_literal()` accessors remain available.
+
+```rust
+use restqs::{FieldCatalog, PredicateRef, RqsError, parse};
+
+let catalog = FieldCatalog::new().allow_integer("id")?;
+let query = parse("id=in(7,9)", &catalog)?;
+let ids = match query.filters()[0].predicate() {
+    PredicateRef::In(items) => items,
+    _ => return Err(RqsError::AdapterUnsupported { feature: "expected membership" }),
+};
+assert_eq!(ids.len(), 2);
+# Ok::<(), RqsError>(())
+```
+
+Downstream matches need a fallback for future variants. Reject operations a consumer cannot translate.
 
 ## Sorting
 
@@ -414,7 +482,7 @@ Malformed nonempty field names return `invalid_field_name`. Reserved control nam
 | `invalid_field_name`      | Field syntax was empty or invalid               |
 | `reserved_field_name`     | Logical field name collides with a query control |
 | `duplicate_field`         | Catalog configuration registered the same public field twice |
-| `unknown_field`           | Public field was not in the catalog             |
+| `unknown_field`           | Field was absent or its requested use was denied |
 | `missing_column_mapping` | SQL adapter has no mapping for a referenced logical field |
 | `duplicate_column_mapping` | SQL configuration registered the same logical field twice |
 | `invalid_column_name`    | SQL configuration contains an invalid physical identifier |
@@ -429,6 +497,7 @@ Malformed nonempty field names return `invalid_field_name`. Reserved control nam
 | `limit_too_large`         | Requested `limit` exceeded parser config        |
 | `too_many_parameters`     | Query had more parameters than allowed          |
 | `too_many_list_items`     | List had more items than allowed                |
+| `too_many_terms`          | Sort or projection exceeded its configured count |
 | `invalid_bind_position` | The requested first SQL bind position is zero |
 | `bind_position_overflow` | SQL bind position arithmetic exceeds the platform integer range |
 | `adapter_unsupported`     | SQL translation cannot represent the requested feature, including regex flags and ordered null comparisons |

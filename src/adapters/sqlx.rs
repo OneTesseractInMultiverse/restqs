@@ -18,9 +18,8 @@ use std::{
 };
 
 use crate::{
-    FieldRef, Filter, RegexLiteral, RqsError, RqsQuery, RqsResult, RqsValue, SortDirection,
-    SortTerm,
-    filter::{Comparison, Predicate},
+    FieldRef, Filter, PredicateRef, RegexLiteral, RqsError, RqsQuery, RqsResult, RqsValue,
+    SortDirection, SortTerm,
 };
 
 pub use super::sqlx_columns::SqlxColumnMap;
@@ -150,7 +149,7 @@ struct FragmentBuilder<'a> {
     /// Adapter-level opt-in, independent of each catalog field's regex permission.
     regex_enabled: bool,
     /// Translated filter predicates accumulated in request order, without WHERE.
-    clauses: Vec<String>,
+    where_clause: Option<String>,
     /// Requested selection; empty means the repository chooses its default response.
     projection: Vec<String>,
     /// Quoted ordering clause without ORDER BY, or None for no requested ordering.
@@ -177,7 +176,7 @@ impl<'a> FragmentBuilder<'a> {
             first_bind_position,
             columns,
             regex_enabled,
-            clauses: Vec::new(),
+            where_clause: None,
             projection: Vec::new(),
             order_by: None,
             limit: None,
@@ -189,10 +188,8 @@ impl<'a> FragmentBuilder<'a> {
     /// Translate predicates in request order and accumulate clauses and their corresponding bind
     /// values.
     fn add_filters(&mut self, filters: &[Filter]) -> RqsResult<()> {
-        for filter in filters {
-            let clause = self.filter_clause(filter)?;
-            self.clauses.push(clause);
-        }
+        let clauses = filters.iter().map(|filter| self.filter_clause(filter));
+        self.where_clause = join_predicates(clauses)?;
         Ok(())
     }
 
@@ -216,15 +213,10 @@ impl<'a> FragmentBuilder<'a> {
         self.offset = query.pagination().offset();
     }
 
-    /// Consume builder state, joining predicates with AND and preserving bind and projection
-    /// order.
+    /// Transfer the completed fragments without copying SQL or reordering binds.
     fn finish(self) -> SqlxQueryParts {
         SqlxQueryParts {
-            where_clause: if self.clauses.is_empty() {
-                None
-            } else {
-                Some(self.clauses.join(" AND "))
-            },
+            where_clause: self.where_clause,
             projection: self.projection,
             order_by: self.order_by,
             limit: self.limit,
@@ -238,18 +230,17 @@ impl<'a> FragmentBuilder<'a> {
     fn filter_clause(&mut self, filter: &Filter) -> RqsResult<String> {
         let column = quoted_field(self.dialect, self.columns, filter.field())?;
         match filter.predicate() {
-            Predicate::Exists => Ok(format!("{column} IS NOT NULL")),
-            Predicate::NotExists => Ok(format!("{column} IS NULL")),
-            Predicate::Regex(literal) => self.regex_clause(literal, &column),
-            Predicate::Compare(Comparison::Eq, RqsValue::List(values)) => {
-                self.list_clause(values, &column, "IN")
-            }
-            Predicate::Compare(Comparison::Ne, RqsValue::List(values)) => {
-                self.list_clause(values, &column, "NOT IN")
-            }
-            Predicate::Compare(op, value) => {
-                self.comparison_clause(value, &column, comparison_operator(*op))
-            }
+            PredicateRef::Exists => Ok(format_comparison(&column, "IS NOT", "NULL")),
+            PredicateRef::NotExists => Ok(format_comparison(&column, "IS", "NULL")),
+            PredicateRef::Regex(literal) => self.regex_clause(literal, &column),
+            PredicateRef::In(values) => self.list_clause(values, &column, "IN"),
+            PredicateRef::NotIn(values) => self.list_clause(values, &column, "NOT IN"),
+            PredicateRef::Eq(value) => self.comparison_clause(value, &column, "="),
+            PredicateRef::Ne(value) => self.comparison_clause(value, &column, "<>"),
+            PredicateRef::Gt(value) => self.comparison_clause(value, &column, ">"),
+            PredicateRef::Gte(value) => self.comparison_clause(value, &column, ">="),
+            PredicateRef::Lt(value) => self.comparison_clause(value, &column, "<"),
+            PredicateRef::Lte(value) => self.comparison_clause(value, &column, "<="),
         }
     }
 
@@ -264,7 +255,7 @@ impl<'a> FragmentBuilder<'a> {
             return Ok(clause);
         }
         let placeholder = self.push_bind(value.clone())?;
-        Ok(format_comparison(column, operator, &placeholder))
+        Ok(format_comparison(column, operator, placeholder))
     }
 
     /// Check all positions before adding the membership operands in request order.
@@ -288,17 +279,31 @@ impl<'a> FragmentBuilder<'a> {
         }
         let operator = regex_operator(self.dialect, regex.flags())?;
         let placeholder = self.push_bind(RqsValue::Text(regex.pattern().to_owned()))?;
-        Ok(format_comparison(column, operator, &placeholder))
+        Ok(format_comparison(column, operator, placeholder))
     }
 
-    /// Check position arithmetic and format the placeholder before appending the value, leaving
+    /// Check position arithmetic and prepare the placeholder before appending the value, leaving
     /// bind state unchanged on overflow.
-    fn push_bind(&mut self, value: RqsValue) -> RqsResult<String> {
+    fn push_bind(&mut self, value: RqsValue) -> RqsResult<Placeholder> {
         let position = bind_position(self.first_bind_position, self.binds.len())?;
-        let placeholder = Placeholder(self.dialect, position).to_string();
+        let placeholder = Placeholder(self.dialect, position);
         self.binds.push(value);
         Ok(placeholder)
     }
+}
+
+/// Reuse the first predicate as the output buffer. An empty plan has no WHERE clause.
+fn join_predicates(
+    mut clauses: impl Iterator<Item = RqsResult<String>>,
+) -> RqsResult<Option<String>> {
+    let Some(mut sql) = clauses.next().transpose()? else {
+        return Ok(None);
+    };
+    for clause in clauses {
+        sql.push_str(" AND ");
+        sql.push_str(&clause?);
+    }
+    Ok(Some(sql))
 }
 
 /// Reject zero because every numbered placeholder position is one-based.
@@ -315,18 +320,6 @@ fn bind_position(first: usize, preceding_binds: usize) -> RqsResult<usize> {
     first
         .checked_add(preceding_binds)
         .ok_or(RqsError::BindPositionOverflow)
-}
-
-/// Map core scalar comparisons to their SQL spelling.
-fn comparison_operator(op: Comparison) -> &'static str {
-    match op {
-        Comparison::Eq => "=",
-        Comparison::Ne => "<>",
-        Comparison::Gt => ">",
-        Comparison::Gte => ">=",
-        Comparison::Lt => "<",
-        Comparison::Lte => "<=",
-    }
 }
 
 /// Check both inclusive bounds so the last representable position is usable on every dialect.
@@ -422,7 +415,7 @@ fn null_comparison_clause(
 
 /// Join a trusted column, operator, and SQL operand with spaces; values must already be
 /// placeholders or fixed literals.
-fn format_comparison(column: &str, operator: &str, operand: &str) -> String {
+fn format_comparison(column: &str, operator: &str, operand: impl fmt::Display) -> String {
     format!("{column} {operator} {operand}")
 }
 
@@ -435,21 +428,19 @@ fn sort_clause(
     if sort.is_empty() {
         return Ok(None);
     }
-    let terms = sort
-        .iter()
-        .map(|term| sort_term(dialect, columns, term))
-        .collect::<RqsResult<Vec<_>>>()?;
-    Ok(Some(terms.join(", ")))
-}
-
-/// Resolve a field and append its fixed ASC/DESC direction using dialect identifier quoting.
-fn sort_term(dialect: SqlDialect, columns: &SqlxColumnMap, term: &SortTerm) -> RqsResult<String> {
-    let column = quoted_field(dialect, columns, term.field())?;
-    let direction = match term.direction() {
-        SortDirection::Asc => "ASC",
-        SortDirection::Desc => "DESC",
-    };
-    Ok(format!("{column} {direction}"))
+    let mut sql = String::new();
+    for term in sort {
+        let column = columns.resolve(term.field())?;
+        if !sql.is_empty() {
+            sql.push_str(", ");
+        }
+        append_quoted_column(&mut sql, dialect, column);
+        sql.push_str(match term.direction() {
+            SortDirection::Asc => " ASC",
+            SortDirection::Desc => " DESC",
+        });
+    }
+    Ok(Some(sql))
 }
 
 /// Resolve and quote every projection field in input order; fail if any explicit mapping is
@@ -459,10 +450,11 @@ fn projection_columns(
     columns: &SqlxColumnMap,
     fields: &[FieldRef],
 ) -> RqsResult<Vec<String>> {
-    fields
-        .iter()
-        .map(|field| quoted_field(dialect, columns, field))
-        .collect()
+    let mut projection = Vec::with_capacity(fields.len());
+    for field in fields {
+        projection.push(quoted_field(dialect, columns, field)?);
+    }
+    Ok(projection)
 }
 
 /// Resolve trusted column metadata before quoting; never derive SQL identifiers from request
@@ -478,11 +470,18 @@ fn quoted_field(
 
 /// Quote each segment of a previously validated dotted column identifier independently.
 fn quote_column(dialect: SqlDialect, column: &str) -> String {
+    let segments = 1 + column.bytes().filter(|&byte| byte == b'.').count();
+    let mut sql = String::with_capacity(column.len() + 2 * segments);
+    append_quoted_column(&mut sql, dialect, column);
+    sql
+}
+
+/// Write trusted identifier segments directly into a projection, filter or ordering buffer.
+fn append_quoted_column(sql: &mut String, dialect: SqlDialect, column: &str) {
     let quote = match dialect {
         SqlDialect::Postgres | SqlDialect::Sqlite => '"',
         SqlDialect::MySql => '`',
     };
-    let mut sql = String::with_capacity(column.len() + 2 * column.split('.').count());
     for (index, segment) in column.split('.').enumerate() {
         if index != 0 {
             sql.push('.');
@@ -491,13 +490,15 @@ fn quote_column(dialect: SqlDialect, column: &str) -> String {
         sql.push_str(segment);
         sql.push(quote);
     }
-    sql
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{FieldRef, Projection, RegexLiteral, RqsQuery, SortDirection, SortTerm, ValueKind};
+    use crate::{
+        FieldRef, Projection, RegexLiteral, RqsQuery, SortDirection, SortTerm, ValueKind,
+        filter::Comparison,
+    };
 
     #[test]
     fn postgres_placeholder_formats_the_first_position() {

@@ -30,6 +30,10 @@ static REGEX_CATALOG: LazyLock<RqsResult<FieldCatalog>> = LazyLock::new(regex_ca
 static POSTGRES_REGEX: LazyLock<RqsResult<SqlxAdapter>> =
     LazyLock::new(|| regex_adapter(SqlDialect::Postgres));
 
+/// Default MySQL translation with regex disabled.
+static MYSQL: LazyLock<RqsResult<SqlxAdapter>> =
+    LazyLock::new(|| users::users_adapter(SqlDialect::MySql));
+
 /// MySQL translation for the regex-enabled fixture.
 static MYSQL_REGEX: LazyLock<RqsResult<SqlxAdapter>> =
     LazyLock::new(|| regex_adapter(SqlDialect::MySql));
@@ -49,13 +53,21 @@ fn regex_adapter(dialect: SqlDialect) -> RqsResult<SqlxAdapter> {
     Ok(users::users_adapter(dialect)?.allow_regex())
 }
 
-/// Parse, validate the response shape, translate with regex opt-in, and apply the default
-/// repository result budget.
-fn filter_parts(raw: &str, adapter: &RqsResult<SqlxAdapter>) -> RepositoryResult<SqlxQueryParts> {
-    let query = parse(raw, REGEX_CATALOG.as_ref().map_err(Clone::clone)?)?;
+/// Parse with the endpoint policy, require a fixed response, translate and apply the default budget.
+fn filter_parts(
+    raw: &str,
+    catalog: &FieldCatalog,
+    adapter: &RqsResult<SqlxAdapter>,
+) -> RepositoryResult<SqlxQueryParts> {
+    let query = parse(raw, catalog)?;
     users::validate_users_projection(query.projection())?;
     let parts = adapter.as_ref().map_err(Clone::clone)?.build(&query)?;
     Ok(QueryBudget::default().apply(parts)?)
+}
+
+/// Apply the name-only regex catalog to an explicitly opted-in adapter.
+fn regex_parts(raw: &str, adapter: &RqsResult<SqlxAdapter>) -> RepositoryResult<SqlxQueryParts> {
+    filter_parts(raw, REGEX_CATALOG.as_ref().map_err(Clone::clone)?, adapter)
 }
 
 /// Combine fixed response SQL with mapped filter and ordering fragments before pagination.
@@ -74,16 +86,20 @@ fn select_sql(parts: &SqlxQueryParts) -> String {
 
 /// Build bounded PostgreSQL regex SQL and append pagination after filter binds.
 fn postgres_regex_statement(raw: &str) -> RepositoryResult<SqlStatement> {
-    let parts = filter_parts(raw, &POSTGRES_REGEX)?;
-    Ok(append_postgres_pagination(&select_sql(&parts), &parts)?)
+    let parts = regex_parts(raw, &POSTGRES_REGEX)?;
+    Ok(append_postgres_pagination(select_sql(&parts), parts)?)
 }
 
-/// Build bounded MySQL fragments, then assemble fixed response SQL and positional pagination
-/// binds.
+/// Build a MySQL statement using the same default field policy as PostgreSQL and SQLite.
 fn mysql_statement(raw: &str) -> RepositoryResult<SqlStatement> {
-    let parts = filter_parts(raw, &MYSQL_REGEX)?;
-    let sql = select_sql(&parts);
-    mysql_pagination(sql, parts)
+    let parts = filter_parts(raw, users::users_catalog()?, &MYSQL)?;
+    mysql_pagination(select_sql(&parts), parts)
+}
+
+/// Build a MySQL statement with regex enabled at both the catalog and adapter boundaries.
+fn mysql_regex_statement(raw: &str) -> RepositoryResult<SqlStatement> {
+    let parts = regex_parts(raw, &MYSQL_REGEX)?;
+    mysql_pagination(select_sql(&parts), parts)
 }
 
 /// Require an effective limit and append signed limit/offset binds after filter values; reject

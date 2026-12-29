@@ -22,7 +22,7 @@ pub fn tenant_users_statement(
     let parts = SqlxAdapter::new(SqlDialect::Postgres, columns).build_with_bind_start(query, 2)?;
     let sql = tenant_select_sql(&parts);
     let combined = prepend_tenant_bind(parts, tenant_id);
-    Ok(append_postgres_pagination(&sql, &combined)?)
+    Ok(append_postgres_pagination(sql, combined)?)
 }
 
 /// Compose mapped projection, filters, and ordering around a mandatory trusted tenant predicate

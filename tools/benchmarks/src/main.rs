@@ -1,6 +1,6 @@
 //! Measure public parsing and PostgreSQL translation with reusable endpoint configuration.
 use restqs::adapters::sqlx::{SqlDialect, SqlxAdapter, SqlxColumnMap};
-use restqs::{FieldCatalog, RqsResult, parse};
+use restqs::{FieldCatalog, RqsError, RqsResult, parse};
 use std::hint::black_box;
 use std::time::Instant;
 
@@ -8,7 +8,7 @@ use std::time::Instant;
 const SAMPLES: usize = 11;
 
 /// Run one measured batch, consuming and dropping each result inside the timer.
-fn batch<T>(iterations: u32, work: &mut impl FnMut() -> RqsResult<T>) -> RqsResult<f64> {
+fn batch<T, E>(iterations: u32, work: &mut impl FnMut() -> Result<T, E>) -> Result<f64, E> {
     let start = Instant::now();
     for _ in 0..iterations {
         drop(black_box(work()?));
@@ -17,12 +17,12 @@ fn batch<T>(iterations: u32, work: &mut impl FnMut() -> RqsResult<T>) -> RqsResu
 }
 
 /// Warm up an operation and emit its individual batch timings as CSV.
-fn measure<T>(
+fn measure<T, E>(
     case: &str,
     stage: &str,
     iterations: u32,
-    mut work: impl FnMut() -> RqsResult<T>,
-) -> RqsResult<()> {
+    mut work: impl FnMut() -> Result<T, E>,
+) -> Result<(), E> {
     batch(128, &mut work)?;
     for sample in 0..SAMPLES {
         let ns = batch(iterations, &mut work)?;
@@ -69,18 +69,31 @@ fn workload(
     })
 }
 
-/// Compare workloads with endpoint setup and input generation outside the timed loops.
-fn main() -> RqsResult<()> {
-    let config = configuration(0)?;
-    let numbers = (0..100)
+/// Build an integer membership query at the default list limit.
+fn integer_list() -> String {
+    let values = (0..100)
         .map(|i| i.to_string())
         .collect::<Vec<_>>()
         .join(",");
-    let wide = (0..64)
+    format!("age=in({values})")
+}
+
+/// Build wide filter, sort and projection queries using the same logical fields.
+fn wide_queries() -> (String, String, String) {
+    let filters = (0..64)
         .map(|i| format!("f{i}={i}"))
         .collect::<Vec<_>>()
         .join("&");
-    println!("workload,stage,batch,ns_per_operation");
+    let keys = (0..64)
+        .map(|i| format!("f{i}"))
+        .collect::<Vec<_>>()
+        .join(",");
+    (filters, format!("sort={keys}"), format!("fields={keys}"))
+}
+
+/// Compare scalar filters, equivalent plain and encoded requests, and integer membership.
+fn common_requests() -> RqsResult<()> {
+    let config = configuration(0)?;
     workload("scalar", "age=42", 30_000, &config)?;
     workload(
         "mixed",
@@ -94,6 +107,66 @@ fn main() -> RqsResult<()> {
         10_000,
         &config,
     )?;
-    workload("in100", &format!("age=in({numbers})"), 2_000, &config)?;
-    workload("wide64", &wide, 600, &configuration(64)?)
+    workload("in100", &integer_list(), 2_000, &config)
+}
+
+/// Measure filters and each list-valued control against one shared 64-field extension.
+fn wide_requests() -> RqsResult<()> {
+    let config = configuration(64)?;
+    let (filters, sort, fields) = wide_queries();
+    workload("wide64", &filters, 600, &config)?;
+    workload("sort64", &sort, 700, &config)?;
+    workload("project64", &fields, 700, &config)
+}
+
+/// Authorize boolean and text membership with corresponding PostgreSQL columns.
+fn list_configuration() -> RqsResult<(FieldCatalog, SqlxAdapter)> {
+    let catalog = FieldCatalog::new()
+        .allow_boolean("flag")?
+        .allow_text("status")?;
+    let columns = SqlxColumnMap::new()
+        .map("flag", "users.flag")?
+        .map("status", "users.status")?;
+    Ok((catalog, SqlxAdapter::new(SqlDialect::Postgres, columns)))
+}
+
+/// Build valid mixed-case boolean and text lists plus a count violation within the byte limit.
+fn list_queries() -> (String, String, String) {
+    let flags = ["YES", "true", "oN", "0", "no"].repeat(20).join(",");
+    let states = ["active", "pending"].repeat(50).join(",");
+    let excess = ",".repeat(2_000);
+    (
+        format!("flag=in({flags})"),
+        format!("status=in({states})"),
+        format!("flag=in({excess})"),
+    )
+}
+
+/// Require item-count rejection so an earlier error cannot make the measurement look faster.
+fn reject_excess(input: &str, catalog: &FieldCatalog) -> Result<RqsError, &'static str> {
+    match parse(input, catalog) {
+        Err(error @ RqsError::TooManyListItems { .. }) => Ok(error),
+        Err(error) => Err(error.error_code()),
+        Ok(_) => Err("oversized list was accepted"),
+    }
+}
+
+/// Measure typed lists and the parser-only path for rejected input.
+fn list_requests() -> Result<(), Box<dyn std::error::Error>> {
+    let config = list_configuration()?;
+    let (flags, states, excess) = list_queries();
+    workload("boolean100", &flags, 1_200, &config)?;
+    workload("text100", &states, 500, &config)?;
+    measure("excess", "parse", 1_000, || {
+        reject_excess(black_box(&excess), black_box(&config.0))
+    })?;
+    Ok(())
+}
+
+/// Compare workloads with endpoint setup and input generation outside the timed loops.
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    println!("workload,stage,batch,ns_per_operation");
+    common_requests()?;
+    wide_requests()?;
+    list_requests()
 }

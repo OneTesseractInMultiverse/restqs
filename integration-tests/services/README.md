@@ -2,11 +2,12 @@
 
 This unpublished fixture tests SQLx repositories against PostgreSQL 18.7 and MySQL 26.10.0. CI pins their Docker image
 digests. The PostgreSQL normal-query path uses the same `examples/support/users.rs` builder documented in the integration
-guide. Separate catalog configuration explicitly authorizes regex; the public user example still disables it.
+guide. Both PostgreSQL and MySQL reject regex through `list_users`. Each service has a separate `regex_users`
+entry point with regex enabled for `name` in the catalog and explicitly enabled in the adapter.
 
-Each test creates a single-connection pool and a temporary `users` table, runs one behavioral assertion, then closes the
-pool. Closure also runs after setup or query errors, and temporary tables disappear when the connection closes. No shared
-persistent tables or databases are created. The suite is opt-in; it never treats missing connection URLs as success.
+Each test uses a single-connection pool and a temporary `users` table. Closing the pool after the query or a seed
+failure drops the table. [Rejection tests](../../docs/testing-guide.md#database-rejection-checks) check the exact
+error with one assertion. Missing URLs, connection failures and seed errors fail the test.
 
 Use a disposable test database with permission to create temporary tables. For example:
 

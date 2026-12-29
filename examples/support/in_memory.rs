@@ -1,6 +1,6 @@
 //! A deliberately small non-SQL consumer of a logical query plan.
 
-use restqs::{FilterOp, RqsError, RqsQuery, RqsResult, RqsValue};
+use restqs::{PredicateRef, RqsError, RqsQuery, RqsResult, RqsValue};
 
 /// An application record stored in memory.
 pub struct Person {
@@ -16,11 +16,16 @@ pub struct Person {
 /// and pagination. It is not a general query engine.
 pub fn eligible_names(query: &RqsQuery, people: &[Person]) -> RqsResult<Vec<&'static str>> {
     let age = minimum_age(query)?;
-    Ok(people
+    Ok(names_at_least_age(people, age))
+}
+
+/// Return the names that meet the inclusive age threshold in input order.
+fn names_at_least_age(people: &[Person], age: i64) -> Vec<&'static str> {
+    people
         .iter()
         .filter(|person| person.age >= age)
         .map(|person| person.name)
-        .collect())
+        .collect()
 }
 
 /// Require exactly one integer `age>=N` filter and no sort, projection, or pagination; reject
@@ -36,13 +41,11 @@ fn minimum_age(query: &RqsQuery) -> RqsResult<i64> {
     {
         return Err(unsupported);
     }
-    match query.filters() {
-        [filter] if filter.field().public_name() == "age" && filter.op() == FilterOp::Gte => {
-            match filter.value() {
-                Some(RqsValue::Integer(age)) => Ok(*age),
-                _ => Err(unsupported),
-            }
-        }
+    let [filter] = query.filters() else {
+        return Err(unsupported);
+    };
+    match (filter.field().public_name(), filter.predicate()) {
+        ("age", PredicateRef::Gte(RqsValue::Integer(age))) => Ok(*age),
         _ => Err(unsupported),
     }
 }

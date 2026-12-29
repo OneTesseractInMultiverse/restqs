@@ -9,7 +9,7 @@ mod tenant;
 
 use pagination::{SqlStatement, append_postgres_pagination, append_sqlite_pagination};
 use restqs::{
-    FieldCatalog, RqsResult, RqsValue,
+    FieldCatalog, RqsError, RqsResult, RqsValue,
     adapters::sqlx::{SqlDialect, SqlxAdapter, SqlxQueryParts},
     parse,
 };
@@ -50,13 +50,13 @@ fn base_sql(parts: &SqlxQueryParts) -> String {
 /// errors.
 fn postgres(raw: &str) -> TestResult<SqlStatement> {
     let parts = query_parts(raw, SqlDialect::Postgres)?;
-    Ok(append_postgres_pagination(&base_sql(&parts), &parts)?)
+    Ok(append_postgres_pagination(base_sql(&parts), parts)?)
 }
 
 /// Build the fixture's SQLite statement from raw input, propagating parse and repository errors.
 fn sqlite(raw: &str) -> TestResult<SqlStatement> {
     let parts = query_parts(raw, SqlDialect::Sqlite)?;
-    Ok(append_sqlite_pagination(&base_sql(&parts), &parts)?)
+    Ok(append_sqlite_pagination(base_sql(&parts), parts)?)
 }
 
 /// Construct pagination metadata directly to exercise database signed-integer boundaries.
@@ -69,6 +69,36 @@ fn numeric_parts(limit: Option<u64>, offset: Option<u64>) -> SqlxQueryParts {
         offset,
         binds: Vec::new(),
     }
+}
+
+/// Identify the first text allocation without depending on the enclosing vector's capacity.
+fn text_buffer(binds: &[RqsValue]) -> TestResult<*const u8> {
+    match binds.first() {
+        Some(RqsValue::Text(text)) => Ok(text.as_ptr()),
+        _ => Err("expected a text filter bind".into()),
+    }
+}
+
+#[test]
+fn postgres_moves_the_filter_text_buffer_when_appending_pagination() -> TestResult {
+    let parts = query_parts("status=active&limit=2&skip=1", SqlDialect::Postgres)?;
+    let original = text_buffer(&parts.binds)?;
+    let statement = append_postgres_pagination(base_sql(&parts), parts)?;
+
+    assert_eq!(text_buffer(&statement.binds)?, original);
+    Ok(())
+}
+
+#[test]
+fn sqlite_reuses_the_sql_buffer_when_it_has_room_for_pagination() -> TestResult {
+    let parts = query_parts("status=active&limit=2&skip=1", SqlDialect::Sqlite)?;
+    let mut sql = base_sql(&parts);
+    sql.reserve(" LIMIT ? OFFSET ?".len());
+    let original = sql.as_ptr();
+    let statement = append_sqlite_pagination(sql, parts)?;
+
+    assert_eq!(statement.sql.as_ptr(), original);
+    Ok(())
 }
 
 #[test]
@@ -308,7 +338,7 @@ fn postgres_accepts_maximum_signed_pagination_values() -> TestResult {
         Some(9_223_372_036_854_775_807),
         Some(9_223_372_036_854_775_807),
     );
-    let statement = append_postgres_pagination("SELECT * FROM users", &parts)?;
+    let statement = append_postgres_pagination("SELECT * FROM users".to_owned(), parts)?;
 
     assert_eq!(
         statement.binds,
@@ -323,7 +353,7 @@ fn sqlite_accepts_maximum_signed_pagination_values() -> TestResult {
         Some(9_223_372_036_854_775_807),
         Some(9_223_372_036_854_775_807),
     );
-    let statement = append_sqlite_pagination("SELECT * FROM users", &parts)?;
+    let statement = append_sqlite_pagination("SELECT * FROM users".to_owned(), parts)?;
 
     assert_eq!(
         statement.binds,
@@ -336,49 +366,49 @@ fn sqlite_accepts_maximum_signed_pagination_values() -> TestResult {
 fn postgres_rejects_limit_one_above_signed_range() {
     let parts = numeric_parts(Some(9_223_372_036_854_775_808), None);
 
-    assert!(append_postgres_pagination("SELECT * FROM users", &parts).is_err());
+    assert!(append_postgres_pagination("SELECT * FROM users".to_owned(), parts).is_err());
 }
 
 #[test]
 fn postgres_rejects_offset_one_above_signed_range() {
     let parts = numeric_parts(None, Some(9_223_372_036_854_775_808));
 
-    assert!(append_postgres_pagination("SELECT * FROM users", &parts).is_err());
+    assert!(append_postgres_pagination("SELECT * FROM users".to_owned(), parts).is_err());
 }
 
 #[test]
 fn sqlite_rejects_limit_one_above_signed_range() {
     let parts = numeric_parts(Some(9_223_372_036_854_775_808), None);
 
-    assert!(append_sqlite_pagination("SELECT * FROM users", &parts).is_err());
+    assert!(append_sqlite_pagination("SELECT * FROM users".to_owned(), parts).is_err());
 }
 
 #[test]
 fn sqlite_rejects_offset_one_above_signed_range() {
     let parts = numeric_parts(None, Some(9_223_372_036_854_775_808));
 
-    assert!(append_sqlite_pagination("SELECT * FROM users", &parts).is_err());
+    assert!(append_sqlite_pagination("SELECT * FROM users".to_owned(), parts).is_err());
 }
 
 #[test]
 fn postgres_rejects_maximum_unsigned_limit() {
     let parts = numeric_parts(Some(u64::MAX), None);
 
-    assert!(append_postgres_pagination("SELECT * FROM users", &parts).is_err());
+    assert!(append_postgres_pagination("SELECT * FROM users".to_owned(), parts).is_err());
 }
 
 #[test]
 fn sqlite_rejects_maximum_unsigned_limit() {
     let parts = numeric_parts(Some(u64::MAX), None);
 
-    assert!(append_sqlite_pagination("SELECT * FROM users", &parts).is_err());
+    assert!(append_sqlite_pagination("SELECT * FROM users".to_owned(), parts).is_err());
 }
 
 #[test]
 fn postgres_rejects_oversized_offset_from_parser() -> RqsResult<()> {
     let parts = query_parts("skip=18446744073709551615", SqlDialect::Postgres)?;
 
-    assert!(append_postgres_pagination("SELECT * FROM users", &parts).is_err());
+    assert!(append_postgres_pagination("SELECT * FROM users".to_owned(), parts).is_err());
     Ok(())
 }
 
@@ -386,7 +416,7 @@ fn postgres_rejects_oversized_offset_from_parser() -> RqsResult<()> {
 fn sqlite_rejects_oversized_offset_from_parser() -> RqsResult<()> {
     let parts = query_parts("skip=18446744073709551615", SqlDialect::Sqlite)?;
 
-    assert!(append_sqlite_pagination("SELECT * FROM users", &parts).is_err());
+    assert!(append_sqlite_pagination("SELECT * FROM users".to_owned(), parts).is_err());
     Ok(())
 }
 
@@ -461,5 +491,11 @@ fn tenant_composition_preserves_authorized_projection() -> TestResult {
 
 #[test]
 fn request_cannot_replace_tenant_authorization() {
-    assert!(tenant_statement("tenant_id=99").is_err());
+    let result = tenant_statement("tenant_id=99");
+    let error = result
+        .as_ref()
+        .err()
+        .and_then(|err| err.downcast_ref::<RqsError>());
+
+    assert!(matches!(error, Some(RqsError::UnknownField { field }) if field == "tenant_id"));
 }
