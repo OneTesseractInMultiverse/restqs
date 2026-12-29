@@ -1,8 +1,9 @@
 # API Guide
 
-RestQS 0.2.3 preserves the 0.2 API and query syntax. The parser borrows unescaped query components while
-decoding and returns an owned plan that can outlive the input. [Published API](https://docs.rs/restqs/0.2.3/restqs/)
-· [Migration from 0.1.x](migration-0.2.md)
+RestQS 0.2.4 preserves the 0.2 query syntax and defaults. It adds [endpoint policies](#endpoint-policies)
+for field permissions and control sizes, plus [borrowed predicates](#borrowed-predicates) for inspecting a plan.
+The parser returns an owned plan that can outlive both the input and the catalog.
+[API reference](https://docs.rs/restqs/) · [Migration from 0.1.x](migration-0.2.md)
 
 RestQS starts with one explicit catalog and ends with one typed plan. The catalog names the public fields accepted by an
 endpoint. The plan describes filters, sort terms, projection fields, and pagination values.
@@ -67,8 +68,8 @@ set of fields. An internal endpoint can expose a larger set. Both paths use the 
 
 ### Endpoint policies
 
-The development branch adds `Field::allow_only` and independent control limits. The published 0.2.3
-API supports the original defaults. New fields permit all three roles by default.
+Each registered field permits all three roles by default. Use `Field::allow_only` before registration to
+restrict the permitted roles. For example, a field can support filtering while staying out of client-selected columns.
 
 | Role | Requests that require it |
 | --- | --- |
@@ -90,8 +91,9 @@ assert_eq!(parse("fields=status", &catalog), Err(RqsError::UnknownField { field:
 ```
 
 `ParserConfig::with_max_sort_terms` and `with_max_projection_fields` set independent inclusive limits.
-The corresponding getters return `None` by default. Existing byte limits still apply. A completely empty
-control has zero terms. Repeated names count individually, including after percent decoding.
+The getters `max_sort_terms()` and `max_projection_fields()` return `None` by default. Existing byte
+limits still apply. Repeated names count individually after decoding. Setting a limit to zero permits
+only an omitted or empty control.
 
 ```rust
 use restqs::{FieldCatalog, Parser, ParserConfig, ParserLimits, RqsError};
@@ -284,13 +286,13 @@ Distinct range filters stay valid, so
 
 ### Borrowed predicates
 
-On the development branch, `Filter::predicate()` returns a `PredicateRef` tied to the owned filter.
+`Filter::predicate()` returns a `PredicateRef<'_>` that borrows from the owned filter without allocating.
 It works with default features. Membership variants borrow slices, regex borrows its literal and each
 scalar comparison borrows one value, which may be null. Presence and absence have no operand.
 The existing `op()`, `value()` and `regex_literal()` accessors remain available.
 
 ```rust
-use restqs::{FieldCatalog, PredicateRef, RqsError, parse};
+use restqs::{FieldCatalog, PredicateRef, RqsError, RqsValue, parse};
 
 let catalog = FieldCatalog::new().allow_integer("id")?;
 let query = parse("id=in(7,9)", &catalog)?;
@@ -298,7 +300,7 @@ let ids = match query.filters()[0].predicate() {
     PredicateRef::In(items) => items,
     _ => return Err(RqsError::AdapterUnsupported { feature: "expected membership" }),
 };
-assert_eq!(ids.len(), 2);
+assert_eq!(ids, &[RqsValue::Integer(7), RqsValue::Integer(9)]);
 # Ok::<(), RqsError>(())
 ```
 
@@ -409,7 +411,8 @@ such as `Limit` remains a distinct catalog field, not a control. Duplicate track
 
 ## Regex
 
-Regex is an opt-in capability. The field must allow regex values. The adapter must allow regex SQL generation.
+Regex is an opt-in capability. The field must permit `FieldUse::Filter` and enable `Field::allow_regex()`.
+The SQL adapter must also enable `SqlxAdapter::allow_regex()`.
 
 Only equality supports regex literals:
 
@@ -420,9 +423,10 @@ Only equality supports regex literals:
 | `email>/admin/`, `email>=/admin/` | `invalid_operator` |
 | `email</admin/`, `email<=/admin/` | `invalid_operator` |
 
-For a resolved field and recognized regex literal, value-size validation runs first, followed by operator validation,
-then field permission, then flag validation. An unsupported operator returns `invalid_operator` even when the field
-has regex disabled. An equality regex without field permission still returns `regex_disabled`. These restrictions apply
+If the field denies filtering, the parser returns `unknown_field` before inspecting the value.
+For an authorized filter, the parser checks value size, operator, regex permission and flags in that order.
+An unsupported operator returns `invalid_operator` even when the field has regex disabled.
+An equality regex without regex permission returns `regex_disabled`. These restrictions apply
 to recognized regex literals; `email!=str(/admin/)` compares against the literal text `/admin/`.
 
 The parser recognizes the suffix flags `i` (case insensitive), `m` (multiline), `s` (dot matches newlines), and `x`
@@ -479,6 +483,8 @@ Malformed nonempty field names return `invalid_field_name`. Reserved control nam
 
 | Code                      | Meaning                                         |
 |---------------------------|-------------------------------------------------|
+| `query_too_large`        | Raw query exceeded the byte limit |
+| `invalid_encoding`       | Percent escapes or decoded UTF-8 were invalid |
 | `invalid_field_name`      | Field syntax was empty or invalid               |
 | `reserved_field_name`     | Logical field name collides with a query control |
 | `duplicate_field`         | Catalog configuration registered the same public field twice |
@@ -487,6 +493,7 @@ Malformed nonempty field names return `invalid_field_name`. Reserved control nam
 | `duplicate_column_mapping` | SQL configuration registered the same logical field twice |
 | `invalid_column_name`    | SQL configuration contains an invalid physical identifier |
 | `invalid_operator`        | Invalid operator syntax or unsupported operator/value combination |
+| `missing_value`           | Comparison operator had no value |
 | `invalid_value`           | Value did not match the catalog type            |
 | `value_too_large`         | Decoded filter or control value exceeded the byte limit |
 | `regex_disabled`          | Regex was used on a field that did not allow it |
@@ -494,6 +501,8 @@ Malformed nonempty field names return `invalid_field_name`. Reserved control nam
 | `text_search_unsupported` | `$text=` was requested                          |
 | `duplicate_filter`        | Same field and operator appeared twice          |
 | `duplicate_control`       | A supported query control appeared more than once, including empty values |
+| `invalid_pagination`      | Pagination value could not be parsed as an unsigned integer |
+| `negative_pagination`     | Pagination value started with a minus sign |
 | `limit_too_large`         | Requested `limit` exceeded parser config        |
 | `too_many_parameters`     | Query had more parameters than allowed          |
 | `too_many_list_items`     | List had more items than allowed                |
@@ -503,7 +512,8 @@ Malformed nonempty field names return `invalid_field_name`. Reserved control nam
 | `adapter_unsupported`     | SQL translation cannot represent the requested feature, including regex flags and ordered null comparisons |
 
 For `value_too_large`, the `field` metadata identifies the filter's public field name or the control name (`sort`,
-`fields`, `limit`, or `skip`).
+`fields`, `limit`, or `skip`). For `too_many_terms`, `parameter` identifies `sort` or `fields` and
+`max_terms` gives the configured limit.
 
 Services can map request parsing errors to HTTP 400 responses. Configuration errors such as `duplicate_field` should
 be handled when constructing the catalog, not attributed to request input. Authorization failures belong in application

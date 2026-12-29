@@ -1,7 +1,8 @@
 # Security Model
 
-RestQS treats all RQS input as untrusted. The parser protects identifiers, values, optional features, and resource
-limits. It does not replace authorization. The host application still decides which fields each actor can use.
+RestQS treats all RQS input as untrusted. The application selects a trusted field catalog and parser limits for
+the authenticated caller. In RestQS 0.2.4 the parser can enforce separate permissions for filtering, sorting
+and projection. The repository still enforces row access and the response shape.
 
 The core security idea is simple: user field names never become database identifiers. The parser resolves every public
 field through `FieldCatalog`. Plans contain logical field references and typed user values. SQL adapters resolve those
@@ -107,16 +108,15 @@ the SQLx adapter with `adapter_unsupported` and feature metadata `ordered null c
 
 ## Regex Safety
 
-Regex is disabled by default. Two gates must open:
-
-- The catalog field must call `allow_regex()`.
-- The adapter must call `allow_regex()`.
+Regex is disabled by default. A field must permit `FieldUse::Filter` before the parser inspects any
+filter value. Enabling `Field::allow_regex()` cannot override this check. To translate regex to SQL,
+explicitly enable regex on both the field and the adapter with their respective `allow_regex()` methods.
 
 Regex matching supports `=` only. The parser rejects `!=`, `>`, `>=`, `<`, and `<=` with `invalid_operator` when the value
 is a recognized regex literal. Negation and ordered regex comparisons are unsupported; they never become positive-match
-plans. After resolving the field, the parser validates value size, then the regex operator, then field permission,
+plans. After resolving the field, the parser validates value size, then the regex operator, then regex permission,
 then suffix flags. Unknown or duplicate suffix flags return `invalid_regex_flags` without echoing the pattern or flags.
-Equality regex matching still requires both gates, and the adapter keeps the pattern in a bind value.
+The adapter keeps the pattern in a bind value.
 
 The SQLx adapter rejects unsupported flags before adding a bind. PostgreSQL accepts no suffix flags or `i`; MySQL
 accepts no suffix flags; SQLite rejects all regex. Requests with other recognized flags return `adapter_unsupported`
@@ -148,8 +148,7 @@ clear bounds, indexes, and operator rules.
 
 ## Text Search
 
-Text search is not part of this release. A `$text=` parameter returns
-`text_search_unsupported`.
+RestQS rejects a `$text=` parameter with `text_search_unsupported`.
 
 This choice avoids a false sense of portability. Full-text search differs by database, schema, language, tokenizer,
 ranking model, and index type. Applications requiring full-text search must implement their own explicit request and repository contract.
@@ -164,6 +163,8 @@ Default limits reduce accidental high-cost queries:
 | Parameter count       | 128     |
 | Decoded value length  | 2 KiB   |
 | List item count       | 100     |
+| Sort terms            | No separate count limit |
+| Projection fields     | No separate count limit |
 | Maximum `limit` value | 100     |
 
 `max_value_bytes` counts UTF-8 bytes after percent and plus decoding. It applies to filter values and the `sort`,
@@ -176,11 +177,10 @@ size limit still require regex permission. Controls are size-checked before pars
 uses the control name (`sort`, `fields`, `limit`, or `skip`). Existence filters have no value and remain valid when
 `max_value_bytes` is zero. List item limits and numeric pagination limits apply independently.
 
-The development branch also provides independent sort and projection counts. A 2 KiB decoded value can
-hold 1,024 one-letter field names separated by commas. Use the [endpoint policies](api-guide.md#endpoint-policies)
-to cap those controls before the parser builds their plan nodes. Membership limits apply separately.
-
-Applications can set tighter limits per endpoint:
+A 2 KiB decoded value can hold 1,024 one-letter field names separated by commas. Use
+[endpoint policies](api-guide.md#endpoint-policies) to cap sort and projection counts independently.
+The parser counts repetitions and rejects excess terms with `too_many_terms` before resolving any
+field in that control. The following endpoint accepts one sort term and no explicit projection fields.
 
 ```rust
 use restqs::{FieldCatalog, Parser, ParserConfig, ParserLimits};
@@ -194,9 +194,11 @@ let parser = Parser::with_config(
         max_list_items: 20,
         max_limit: 50,
         ..ParserLimits::default()
-    }),
+    })
+    .with_max_sort_terms(1)
+    .with_max_projection_fields(0),
 );
-let query = parser.parse("status=active&limit=25")?;
+let query = parser.parse("status=active&sort=status&limit=25")?;
 
 assert_eq!(query.pagination().limit(), Some(25));
 # Ok::<(), restqs::RqsError>(())
@@ -232,10 +234,10 @@ flowchart TD
   admin --> parser
 ```
 
-Do not build one global catalog for every route. Build catalogs from resource contracts. Then add authorization rules
-before parsing or during catalog selection. On the development branch, use `Field::allow_only` to grant
-filtering, sorting and projection separately. Omitted or empty `fields` still delegates selection to the
-repository. Keep that default response within the caller's permissions, including when a field is filter-only.
+Choose the catalog before parsing. Use `Field::allow_only` to grant filtering, sorting and projection
+separately. Filtering or ordering can reveal information about a field even when the response omits it.
+For an omitted or empty `fields` control, the repository chooses the default columns. Keep that selection
+within the caller's permissions, including when the projection count limit is zero.
 
 ## Logging And Error Responses
 
@@ -256,8 +258,8 @@ Recommended response mapping:
 | Error class                     | HTTP status                                |
 |---------------------------------|--------------------------------------------|
 | Invalid RQS syntax or value     | `400 Bad Request`                          |
-| Unknown field for this resource | `400 Bad Request`                          |
-| Field hidden by authorization   | `403 Forbidden` from application code      |
+| Unknown field or denied use     | `400 Bad Request`                          |
+| Application denies the request  | `403 Forbidden` from application code      |
 | Adapter unsupported feature     | `400 Bad Request` or `501 Not Implemented` |
 
 Never log full query strings by default on public endpoints. Log error codes, route names, and request identifiers.

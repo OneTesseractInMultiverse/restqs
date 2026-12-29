@@ -68,6 +68,8 @@ Failure tests are part of the public contract. They prove safe defaults and erro
 Important failure cases include:
 
 - Unknown public fields.
+- Denied field uses, which return the same `unknown_field` code as missing fields.
+- Sort and projection counts above an explicit endpoint limit, including repeated terms and encoded commas.
 - Duplicate catalog names, including identical definitions and changes to type or regex permission.
 - Invalid database column identifiers.
 - Missing or duplicate adapter column mappings, including sort-only and projection-only plans.
@@ -232,8 +234,39 @@ an existing plan, and parsing plus building. The parser-only `excess` case conta
 decoded byte limit and must return `TooManyListItems`. Results are consumed and dropped inside the timed loop.
 Input, trusted catalogs and adapters are prepared once.
 
+For a comparison, use the same harness, machine, toolchain and release profile for both revisions.
+Alternate the two executables across three rounds, reversing their order in the middle round.
+Group the CSV samples by workload and stage. Compare the medians across all 33 batches and check
+the three pairs of round medians for variability. CI runs `make check-benchmark` on stable Rust
+and Rust 1.85 to format-check and lint the harness.
+
+### 0.2.4 measurements
+
+[PR #106](https://github.com/OneTesseractInMultiverse/restqs/pull/106) compared the 0.2.3 library
+at `9444cfd` with the implementation merged as `103e94d` using the same expanded harness on an Apple M5
+with Rust 1.100.0. The table shows median time to parse a request and build PostgreSQL fragments.
+The measurements exclude database execution and network I/O. Time reductions use unrounded medians.
+
+| Workload | 0.2.3 (µs) | 0.2.4 (µs) | Time reduction |
+| --- | ---: | ---: | ---: |
+| Scalar equality | 0.333 | 0.244 | 26.8% |
+| Two filters, sort, projection and limit | 1.138 | 0.903 | 20.6% |
+| Form-encoded mixed query | 1.202 | 0.943 | 21.6% |
+| 100 integers | 3.542 | 2.519 | 28.9% |
+| 100 booleans | 5.083 | 2.709 | 46.7% |
+| 100 text values | 6.694 | 5.670 | 15.3% |
+| 64 distinct filters | 20.494 | 16.927 | 17.4% |
+| 64 sort terms | 12.090 | 6.642 | 45.1% |
+| 64 projected fields | 7.661 | 7.162 | 6.5% |
+
+The 64-field request took 7.3% and 15.5% less time in the first two rounds and 4.5% more in the third.
+For the 100-item text list, the reduction ranged from 1.0% to 20.1%. Measure your own workload before
+estimating application latency. In the parser-only `excess` case, median rejection time fell from
+9.451 µs to 0.726 µs.
+
 ### 0.2.3 release measurements
 
+This earlier comparison used a separate set of runs. Compare timings within each table.
 The release comparison used the same harness, Apple M5 and Rust 1.100.0 for both revisions. Each entry is
 the median of 33 warmed batches across three runs. The table shows time per operation for parsing a raw query
 and building PostgreSQL fragments. Database execution and network I/O are outside the timed loop.
@@ -249,7 +282,3 @@ The baseline used the parser and adapter source shipped in 0.2.2. [Recorded comp
 
 For the 100-item case, SQL translation fell from 4.433 to 1.401 µs. Parsing alone went from 1.844 to
 1.864 µs, a 1.1% increase. Each stage is timed independently.
-
-For a new comparison, run the same harness on both revisions with the same machine, toolchain and release
-profile. Group CSV samples by workload and stage before taking the median. CI runs `make check-benchmark`
-on stable Rust and Rust 1.85 to format-check and lint the harness.
