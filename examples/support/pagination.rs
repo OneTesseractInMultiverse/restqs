@@ -28,13 +28,19 @@ struct CheckedPagination {
 /// exactly the placeholders described by `parts.binds`. It must not contain a
 /// trailing semicolon or pagination. An omitted limit leaves the result uncapped.
 /// Values outside the signed 64-bit range return an error before binding.
+/// The statement takes ownership of the SQL and filter binds to avoid copying text.
 pub fn append_postgres_pagination(
-    base_sql: &str,
-    parts: &SqlxQueryParts,
+    base_sql: String,
+    parts: SqlxQueryParts,
 ) -> Result<SqlStatement, TryFromIntError> {
-    let pagination = checked_pagination(parts)?;
+    let pagination = checked_pagination(&parts)?;
     let clause = postgres_clause(pagination, parts.binds.len());
-    Ok(assemble_statement(base_sql, parts, &clause, pagination))
+    Ok(assemble_statement(
+        base_sql,
+        parts.binds,
+        &clause,
+        pagination,
+    ))
 }
 
 /// Append SQLite pagination in positional bind order.
@@ -43,13 +49,19 @@ pub fn append_postgres_pagination(
 /// uses `?` placeholders. Offset-only requests use the fixed `LIMIT -1` sentinel;
 /// it does not consume a bind. An omitted limit leaves the result uncapped.
 /// Values outside the signed 64-bit range return an error before binding.
+/// The statement takes ownership of the SQL and filter binds to avoid copying text.
 pub fn append_sqlite_pagination(
-    base_sql: &str,
-    parts: &SqlxQueryParts,
+    base_sql: String,
+    parts: SqlxQueryParts,
 ) -> Result<SqlStatement, TryFromIntError> {
-    let pagination = checked_pagination(parts)?;
+    let pagination = checked_pagination(&parts)?;
     let clause = sqlite_clause(pagination);
-    Ok(assemble_statement(base_sql, parts, clause, pagination))
+    Ok(assemble_statement(
+        base_sql,
+        parts.binds,
+        clause,
+        pagination,
+    ))
 }
 
 /// Convert supplied pagination to signed database integers before statement construction; reject
@@ -87,12 +99,12 @@ fn sqlite_clause(pagination: CheckedPagination) -> &'static str {
 /// Append trusted pagination syntax and extend filter binds with limit then offset, preserving
 /// positional order.
 fn assemble_statement(
-    base_sql: &str,
-    parts: &SqlxQueryParts,
+    mut sql: String,
+    mut binds: Vec<RqsValue>,
     clause: &str,
     pagination: CheckedPagination,
 ) -> SqlStatement {
-    let mut binds = parts.binds.clone();
+    sql.push_str(clause);
     binds.extend(
         pagination
             .limit
@@ -100,8 +112,5 @@ fn assemble_statement(
             .chain(pagination.offset)
             .map(RqsValue::Integer),
     );
-    SqlStatement {
-        sql: format!("{base_sql}{clause}"),
-        binds,
-    }
+    SqlStatement { sql, binds }
 }

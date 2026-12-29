@@ -87,7 +87,7 @@ fn select_sql(parts: &SqlxQueryParts) -> String {
 /// Build bounded PostgreSQL regex SQL and append pagination after filter binds.
 fn postgres_regex_statement(raw: &str) -> RepositoryResult<SqlStatement> {
     let parts = regex_parts(raw, &POSTGRES_REGEX)?;
-    Ok(append_postgres_pagination(&select_sql(&parts), &parts)?)
+    Ok(append_postgres_pagination(select_sql(&parts), parts)?)
 }
 
 /// Build a MySQL statement using the same default field policy as PostgreSQL and SQLite.

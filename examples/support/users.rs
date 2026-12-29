@@ -58,7 +58,7 @@ pub fn postgres_users_statement_with_budget(
     let parts = POSTGRES.as_ref().map_err(Clone::clone)?.build(query)?;
     let parts = budget.apply(parts)?;
     let sql = users_select_sql(&parts);
-    Ok(append_postgres_pagination(&sql, &parts)?)
+    Ok(append_postgres_pagination(sql, parts)?)
 }
 
 /// Assemble SQLite SQL using the same fixed response and default budgets as PostgreSQL.
@@ -75,7 +75,7 @@ pub fn sqlite_users_statement_with_budget(
     let parts = SQLITE.as_ref().map_err(Clone::clone)?.build(query)?;
     let parts = budget.apply(parts)?;
     let sql = users_select_sql(&parts);
-    Ok(append_sqlite_pagination(&sql, &parts)?)
+    Ok(append_sqlite_pagination(sql, parts)?)
 }
 
 /// Accept default selection or exactly id and name in either order; reject projections
