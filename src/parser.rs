@@ -109,9 +109,9 @@ impl<'a> Parser<'a> {
         let mut output = RqsQuery::new();
         let mut seen_filters = BTreeSet::new();
         let mut seen_controls = BTreeSet::new();
-        for parameter in parameters {
+        for parameter in &parameters {
             self.apply_parameter(
-                &parameter,
+                parameter,
                 &mut output,
                 &mut seen_filters,
                 &mut seen_controls,
@@ -122,11 +122,11 @@ impl<'a> Parser<'a> {
 
     /// Classify one decoded component, validate control size and uniqueness, then dispatch its
     /// plan update. Record control ownership only after the update succeeds.
-    fn apply_parameter(
+    fn apply_parameter<'q>(
         &self,
-        parameter: &str,
+        parameter: &'q str,
         output: &mut RqsQuery,
-        seen_filters: &mut BTreeSet<FilterKey>,
+        seen_filters: &mut BTreeSet<FilterKey<'q>>,
         seen_controls: &mut BTreeSet<&'static str>,
     ) -> RqsResult<()> {
         let parameter = classify_parameter(parameter)?;
@@ -146,16 +146,16 @@ impl<'a> Parser<'a> {
 
     /// Parse and validate a filter, reject an existing normalized identity, then append it in
     /// input order.
-    fn apply_filter(
+    fn apply_filter<'q>(
         &self,
-        parameter: &str,
+        parameter: &'q str,
         output: &mut RqsQuery,
-        seen_filters: &mut BTreeSet<FilterKey>,
+        seen_filters: &mut BTreeSet<FilterKey<'q>>,
     ) -> RqsResult<()> {
-        let filter = self.parse_filter(parameter)?;
-        let key = filter_key(&filter);
-        validate_new_filter(&key, seen_filters)?;
-        seen_filters.insert(key);
+        let (name, filter) = self.parse_filter(parameter)?;
+        let key = filter_key(name, &filter);
+        let fresh = seen_filters.insert(key);
+        validate_new_filter(key, fresh)?;
         output.push_filter(filter);
         Ok(())
     }
@@ -211,16 +211,17 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
-    /// Resolve existence or comparison syntax into an authorized, typed filter node.
-    fn parse_filter(&self, parameter: &str) -> RqsResult<Filter> {
+    /// Return the decoded name for duplicate tracking alongside the independently owned node.
+    fn parse_filter<'q>(&self, parameter: &'q str) -> RqsResult<(&'q str, Filter)> {
         let (field_name, expression) = split_filter(parameter)?;
         let field = self.resolve_field(field_name)?;
-        match expression {
+        let parsed = match expression {
             Expression::Presence(present) => Ok(Filter::presence(field, present)),
             Expression::Comparison(op, value) => {
                 build_value_filter(field, op, value, self.config.limits())
             }
-        }
+        }?;
+        Ok((field_name, parsed))
     }
 
     /// Validate public-name syntax and clone authorized metadata; reject fields absent from the

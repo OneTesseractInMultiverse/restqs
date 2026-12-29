@@ -296,3 +296,23 @@ fn the_same_parser_has_fresh_duplicate_state_for_each_parse() -> RqsResult<()> {
     );
     Ok(())
 }
+
+#[test]
+fn decoded_name_collides_with_plain_name_across_membership_aliases() -> RqsResult<()> {
+    let result = parse("%61ge=in(1)&age=list(2)", &catalog()?);
+    assert_eq!(
+        result,
+        Err(RqsError::DuplicateFilter {
+            field: "age".to_owned(),
+            operator: "in",
+        })
+    );
+    Ok(())
+}
+
+#[test]
+fn plan_owns_its_fields_after_decoded_parameters_are_dropped() -> RqsResult<()> {
+    let plan = parse(&String::from("%61ge=18&status=on+hold"), &catalog()?)?;
+    assert_eq!(plan.filters()[0].field().public_name(), "age");
+    Ok(())
+}

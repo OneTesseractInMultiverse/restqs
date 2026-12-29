@@ -49,3 +49,15 @@ pub(crate) fn validate_value_size(field: &str, value: &str, max_bytes: usize) ->
         Ok(())
     }
 }
+
+/// Count items in a nonempty comma-separated value, stopping at the first excess delimiter.
+/// Callers decide what constitutes an empty value. The observed count is bounded by the input
+/// length even when the configured maximum is `usize::MAX`.
+pub(crate) fn bounded_item_count(value: &str, maximum: usize) -> Option<usize> {
+    let commas = value
+        .bytes()
+        .filter(|&byte| byte == b',')
+        .take(maximum)
+        .count();
+    (commas < maximum).then_some(commas + 1)
+}
